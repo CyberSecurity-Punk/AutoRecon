@@ -15,7 +15,7 @@ No operational assessment database was found in the checkout. Before testing wit
 |---|---|---|
 | D0 | Inspect existing database and dashboard architecture. | Complete |
 | D1 | Establish the visual design system and refine dashboard documentation. | Complete |
-| D2 | Build frontend layout, navigation, and representative page states. | Pending |
+| D2 | Build frontend layout, navigation, and representative page states. | Complete |
 | D3 | Implement the read-only FastAPI backend and security middleware. | Pending |
 | D4 | Connect SQLite and build the assessment overview. | Pending |
 | D5 | Add hostname search, filters, pagination, and details. | Pending |
@@ -49,4 +49,14 @@ Each phase must preserve the [six design rules](DASHBOARD_PRD.md#non-negotiable-
 - [x] Preserve the six dashboard rules and their release checks.
 - [x] Check the document links, seven GET routes, 17 component contracts, and proposed palette. Checked text pairs reached at least 7.16:1 and functional outline or focus pairs reached at least 3.14:1. Recheck contrast on rendered components.
 
-D2 is the next implementation phase. [Product scope](DASHBOARD_PRD.md) · [Architecture and schema](DASHBOARD_ARCHITECTURE.md) · [API](DASHBOARD_API.md) · [Design](DASHBOARD_DESIGN.md) · [Security](DASHBOARD_SECURITY.md)
+## D2 handoff
+
+- [x] Build the Overview, Hostnames, HTTP Observations, and Audit pages with a shared dark slate shell and pinned revision context.
+- [x] Add labeled local sample assessments, sortable tables, filters, pagination, detail panels, and refresh feedback. Include distinct `No observation` and reported-outcome states.
+- [x] Add a collapsible sidebar, mobile navigation, and keyboard-operated details. Use docked details on wide desktops and focus-managed dialogs at smaller widths.
+- [x] Keep React rendering, Recharts, and all preview assets local. The preview uses no backend, SQL connection, or target requests.
+- [x] Verify TypeScript and the Vite production bundle, 6 Vitest component tests, 3 Playwright checks at 1440, 920, and 390 px, and all 137 Python regression tests.
+
+Run the local frontend from `dashboard/` with `npm ci` and `npm run dev`, then open `http://127.0.0.1:4172`. On Windows from PowerShell, use `npm.cmd` if script execution policy prevents `npm`. The production preview uses `npm run build` followed by `npm run preview` on `127.0.0.1:4173`. The browser suite uses an installed Playwright Chromium build or `PLAYWRIGHT_CHANNEL=msedge` with installed Microsoft Edge.
+
+D3 is pending. [Product scope](DASHBOARD_PRD.md) · [Architecture and schema](DASHBOARD_ARCHITECTURE.md) · [API](DASHBOARD_API.md) · [Design](DASHBOARD_DESIGN.md) · [Security](DASHBOARD_SECURITY.md)
