@@ -18,9 +18,16 @@
 - [x] Document exit codes and command availability.
 - [x] Verify both Windows entry points, run Ruff and `pip check`, and pass the offline suite.
 
+## Phase 3
+
+- [x] Record the authorization, DNS evidence, redirect, and audit design decisions.
+- [x] Store immutable operator-approved revisions and bind assessments to a revision.
+- [x] Review target, DNS, peer, and redirect evidence offline and verify audit retention.
+- [ ] Establish live connection-time enforcement and verify it independently of the offline evidence checks.
+
 ## Pending
 
 - [ ] Reconcile the scaffold against the Phase 0 specifications when those files are available.
 - [ ] Verify version checks with installed Subfinder, ProjectDiscovery HTTPX, and Nmap binaries.
 - [ ] Verify installation and the test suite on Linux.
-- [ ] Review Phase 2 before beginning Phase 3.
+- [ ] Review Phase 3 before beginning Phase 4.

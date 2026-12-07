@@ -13,15 +13,17 @@
 | `autorecon/commands/tools.py`, `autorecon/integrations/tool_checker.py` | Look up known executables and query local versions. | Typed availability and version results, including missing, timeout, and failure states. |
 | `autorecon/commands/records.py` | Register history and report commands. Validate report arguments. | Validation error or a clear unavailable result. |
 | `autorecon/core/logger.py`, `autorecon/core/exceptions.py` | Configure console and file logging and provide shared exception types. | Application log, optional per-assessment log helper, or typed failure. |
+| `autorecon/core/scope.py` | Normalize boundaries and evaluate supplied target, DNS, peer, and redirect evidence offline. | Decision with a stable reason. |
+| `autorecon/storage/scope_review.py` | Persist versioned operator approvals, assessment bindings, and redacted audit events. | Immutable revisions, decisions, audit history, or an explicit retention cleanup count. |
 | `autorecon/utils/file_manager.py` | Resolve local paths, validate directories, and support creating writable or unique directories. | Valid paths and directories or a storage error. |
 
 ## Reserved responsibilities
 
-The `modules`, `models`, `storage`, and `reporting` packages contain initialization files. The following are architectural responsibilities, with no implemented engines or interfaces implied.
+The `modules`, `models`, and `reporting` packages contain initialization files. The following are outstanding architectural responsibilities.
 
 | Component | Responsibility |
 |---|---|
-| Target and scope policy | Normalize typed inputs, evaluate recorded authorization and scope, and provide auditable decisions. |
+| Live destination enforcement | Apply the scope policy at an actual connection boundary. The offline review cannot establish live enforcement. |
 | Orchestrator and executor | Reserved for assessment lifecycle, interruption, and resource limits in the historical roadmap. |
 | Subdomain, live-host, service, and web-path components | Reserved component names in the roadmap. Evidence representing these observations must retain source, time, and coverage context. |
 | Result processing | Normalize evidence and deduplicate asset identity while preserving distinct observations. |

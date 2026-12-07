@@ -7,7 +7,7 @@ The original roadmap consists of 12 phases numbered 0 through 11. Phase names pr
 | 0 | Documentation and architecture | Recovered from the original briefs and current workspace. Open decisions are recorded. |
 | 1 | Environment and project setup | Implemented. Published as commit `417f4ee`. |
 | 2 | CLI and configuration | Implemented in the workspace and tested on Windows. |
-| 3 | Target validation and authorization | Planned. Offline syntax checks exist from Phase 2. Authorization and scope policy remain pending. |
+| 3 | Target validation and authorization | Offline scope revisions, evidence review, and audit implemented. Live DNS and transport enforcement remain pending. |
 | 4 | Subdomain enumeration | Planned. A command placeholder and local tool version check exist. |
 | 5 | Live host detection | Planned. A command placeholder and local tool version check exist. |
 | 6 | Port scanning | Planned. A command placeholder and local tool version check exist. |
@@ -17,4 +17,4 @@ The original roadmap consists of 12 phases numbered 0 through 11. Phase names pr
 | 10 | Reporting system | Planned. CLI report arguments are validated. HTML, Markdown, and JSON export remain pending. |
 | 11 | Testing and GitHub release | Planned. Offline tests already accompany implemented phases. |
 
-Documentation recovery ends with Phase 0 reconciliation. Beginning Phase 3 requires a separate request. The [security requirements](SECURITY.md) and [testing plan](TESTING.md) record the open policy decisions and acceptance checks.
+The [security requirements](SECURITY.md) and [testing plan](TESTING.md) record the Phase 3 design and its offline acceptance checks.

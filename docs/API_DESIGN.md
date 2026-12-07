@@ -19,13 +19,25 @@ Setting precedence proceeds from command-local CLI options to root CLI options, 
 
 Exit code `0` means success, `1` an operational error, `2` invalid arguments or configuration, and `3` a reserved operation that is unavailable. Root `--debug` adds error categories and code locations.
 
+## Offline scope review
+
+`ScopeRules` holds normalized domain and address inclusions and exclusions plus explicitly approved web origins. `ScopeReview(path, retention_days=90)` stores approval revisions and audit events at a local SQLite path.
+
+| Method | Contract |
+|---|---|
+| `approve`, `revise` | Record explicit operator acknowledgement, expiry, and immutable boundaries. Revisions require the expected previous revision number and a typed reason. |
+| `open_assessment` | Require the operator's acknowledgement of the current revision and pin the returned assessment ID to that revision. |
+| `review_target`, `review_dns`, `review_peer`, `review_redirect` | Evaluate caller-supplied evidence and return an allow or deny outcome with a stable reason. Peer checks compare the supplied observation with the same address evidence reviewed in that call. |
+| `audit_events`, `cleanup_audit` | Read metadata-only events or explicitly remove events older than the configured retention. Cleanup returns the affected count and records it transactionally. |
+
+These methods issue no DNS lookups or requests. A peer-evidence decision does not establish whether a real socket enforced the decision. Audit entries contain event kind, UTC time, opaque identifiers, outcome, and reason.
+
 ## Planned data contracts
 
 | Contract | Proposed data and properties |
 |---|---|
 | Target | Original input kept where appropriate, normalized identity, and type. Parsing is an offline operation. |
-| Scope revision | Approval reference, validity window, allowed activities, explicit inclusions, and exclusions. |
-| Scope decision | Allow or deny with a stable reason and the scope revision evaluated. Denials and indeterminate cases remain distinguishable in the audit record. |
+| Activity authorization | Permissions for future live activities and their provenance. The offline scope review records the operator and expiry. |
 | Observation | Subject identity, source, observed time, evidence reference, and confidence or coverage state. |
 | Assessment snapshot | Assessment ID, recorded scope, status, coverage, observations, and errors taken from one consistent view. |
 

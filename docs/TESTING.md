@@ -4,12 +4,15 @@
 
 The Phase 2 verification on Windows with Python 3.12.10 recorded 64 passing offline tests, successful Ruff lint and formatting checks, and a successful dependency check.
 
+The Phase 3 verification on the same environment recorded 100 passing offline tests, including 36 scope and audit cases.
+
 | Test suite | Current coverage |
 |---|---|
 | `tests/test_cli.py` | Startup, help, version, command registration, exit codes, argument errors, redaction, configuration precedence, dry-run behavior, and mocked version checks. |
 | `tests/test_config.py` | Built-in and YAML defaults, selected files, environment and CLI overrides, validation, and error redaction. |
 | `tests/test_infrastructure.py` | Logging, shared exceptions, unique result directories, and confined paths. |
 | `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
+| `tests/test_scope_review.py` | Scope approval, immutable revisions, reassessment, expiry, domain and network boundaries, offline DNS and peer evidence, redirects, audit redaction, and retention rollback. |
 
 Run these checks with the project virtual environment active.
 
@@ -21,6 +24,12 @@ python -m pip check
 ```
 
 Linux verification and local version checks with installed external binaries remain pending.
+
+## Offline scope review checks
+
+Use synthetic A and AAAA answers and observed-peer values to exercise the policy without network calls. Required cases include acknowledgement and operator ownership, revision pinning, expiry, exclusion precedence, mixed DNS answers, an unexpected peer, redirect scheme and origin rejection, omission of raw sensitive inputs from audit events, and explicit retention cleanup.
+
+These fixtures exercise evidence decisions. They cannot establish connection-time enforcement or prove prevention of DNS rebinding on a live transport.
 
 ## Planned acceptance checks
 

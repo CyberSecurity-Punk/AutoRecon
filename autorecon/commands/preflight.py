@@ -1,7 +1,6 @@
 """Validate assessment command inputs offline."""
 
 import ipaddress
-import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -19,10 +18,10 @@ from autorecon.commands._common import (
     validate_output_directory,
 )
 from autorecon.core.exceptions import TargetValidationError
+from autorecon.core.scope import canonical_domain
 
 Target = Annotated[str, typer.Option("--target", help="Target to validate locally.")]
 TargetKind = Literal["domain", "host", "address range", "web URL"]
-_DNS_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
 _TARGET_HINTS = {
     "domain": "a domain name",
     "host": "a hostname or IP address",
@@ -104,16 +103,11 @@ def _validate_target(target: str, kind: TargetKind) -> None:
 
 
 def _is_hostname(value: str) -> bool:
-    hostname = value.removesuffix(".")
-    if not hostname or all(char in "0123456789." for char in hostname):
-        return False
     try:
-        ascii_hostname = hostname.encode("idna").decode("ascii")
-    except UnicodeError:
+        canonical_domain(value)
+    except ValueError:
         return False
-    return len(ascii_hostname) <= 253 and all(
-        _DNS_LABEL.fullmatch(label) for label in ascii_hostname.split(".")
-    )
+    return True
 
 
 def _is_host(value: str) -> bool:

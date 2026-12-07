@@ -1,13 +1,22 @@
 # Proposed SQLite data model
 
-SQLite persistence is planned for Phase 9. The current workspace provides directory and logging helpers. The database, migrations, and tables below are design proposals.
+Phase 3 uses a local SQLite store for offline scope review. The wider assessment repository, migrations, and reporting storage remain planned for Phase 9 and later.
 
-## Tables and relationships
+## Phase 3 scope review storage
+
+| Table | Stored data |
+|---|---|
+| `scope_revisions` | Scope UUID and revision number form the primary key. Each revision points to its predecessor and records the operator UUID, approval and expiry times, acknowledgement, reason code, and normalized boundaries. |
+| `scope_assessments` | Assessment UUID and a required reference to the approved scope revision. Existing bindings stay fixed when a new revision is approved. |
+| `audit_events` | Event ID, UTC timestamp, kind, optional scope and assessment references, decision, reason code, and optional cleanup count. Index timestamps for retention. Raw evidence is excluded. |
+
+Approval and revision writes are transactional with their audit events. Retention defaults to 90 days. Explicit cleanup deletes only older audit events, returns the affected count, and writes its audit entry in the deletion transaction. It preserves scope revisions and assessment bindings.
+
+## Proposed general assessment tables and relationships
 
 | Table | Primary key and relationships | Important fields and indexes |
 |---|---|---|
-| `scans` | `scan_id` | Created, started, and finished timestamps, state, effective settings snapshot with sensitive values excluded, and scope revision. Index creation time for history. |
-| `scope_revisions` | `scope_revision_id`, referenced by `scans` | Approval reference, acknowledgement time, validity window, approved activities, and normalized includes and exclusions. Preserve the revision referenced by historical records. |
+| `scans` | `scan_id` | Created, started, and finished timestamps, state, effective settings snapshot with sensitive values excluded, and a reference to the existing scope revision key. Index creation time for history. |
 | `targets` | `target_id`, foreign key to `scans` | Target type, normalized value, and scope disposition. Unique on scan, type, and normalized value. |
 | `subdomains` | `subdomain_id`, foreign key to `targets` | Normalized DNS name. Unique on target and name. |
 | `hosts` | `host_id`, foreign key to `scans` | Canonical address and family. Unique on scan, address family, and address. |

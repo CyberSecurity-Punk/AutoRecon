@@ -2,7 +2,7 @@
 
 ## Current behavior
 
-Assessment commands are offline syntax and configuration checks. `tools` invokes fixed local version commands with timeouts and a limited child environment. Target text is absent from those command arguments. Configuration display redacts custom text and paths. Debug output shows exception categories and code locations. Application logs are available, but there is currently no authorization or scope audit record.
+Assessment commands are offline syntax and configuration checks. `tools` invokes fixed local version commands with timeouts and a limited child environment. Target text is absent from those command arguments. Configuration display redacts custom text and paths. Debug output shows exception categories and code locations.
 
 ## Mandatory policy for future target contact
 
@@ -14,12 +14,14 @@ Assessment commands are offline syntax and configuration checks. `tools` invokes
 
 An operator can stop work, and a canceled or partial assessment must retain its true coverage state. Resource limits, timeouts, and scope checks are release requirements for any feature that contacts targets. Exploitation, credential brute-forcing, stealth, and evasion are outside the project requirements.
 
-## Decisions required before implementation
+## Phase 3 design decisions
 
-- Define who can approve a scope and how approvals, revisions, expiry, and revocation are represented.
-- Define exact domain and subdomain rules and how explicitly approved domains relate to dynamic or third-party address ranges.
-- Define the policy for IPv4-mapped IPv6, scoped IPv6 addresses, special-use addresses, and mixed DNS answers.
-- Define which URL properties are part of scope and how DNS changes and redirects are verified at the boundary.
-- Define authorization and audit retention, access, and redaction.
+- The assessment operator confirms permission and acknowledges the approved boundaries. Only the recorded operator may revise the scope. This is a local identity assertion. AutoRecon does not verify a person's identity or legal ownership.
+- Keep immutable numbered revisions with a previous revision reference, approval time, explicit acknowledgement, updated boundaries, and a reason. Each assessment keeps its original revision. Use an expiry time and treat the validity window as starting at approval and ending before expiry. Revocation remains a separate design decision.
+- Match normalized domain labels, with subdomains explicitly opted in. Address permission is independent of domain approval. Every supplied A and AAAA answer must be valid and covered by an approved address range with exclusions taking precedence. Reject missing, malformed, or partially covered evidence. Reject scoped IPv6 literals and IPv4-mapped IPv6 addresses to avoid address-family ambiguity.
+- Assess an observed peer against the same address evidence and approved scope. For a future live transport, validation must apply to the real destination immediately before contact and to the observed peer. An earlier lookup is insufficient to prevent DNS rebinding. The offline implementation makes no claim about live transport enforcement.
+- Accept evidence for a redirect only within the same approved HTTP or HTTPS origin. Resolve relative references against the supplied source and consider scheme, hostname, and effective port. Reject cross-origin destinations, unsupported schemes, user information, and excluded hosts or addresses. Web origins use ASCII DNS names or canonical IP literals. Ambiguous hostname forms are rejected. The review does not issue or follow requests.
+- Keep authorization, scope revision, target, DNS, peer, redirect, and cleanup events with UTC timestamps and stable reason codes. Store opaque references in audit events. Omit raw URLs, query strings, headers, credentials, and free-form notes. Keep the database in a directory with restricted access.
+- Set audit retention to 90 days by default and make it configurable. Expiry makes events eligible for explicit cleanup. Cleanup reports the affected count and records it in the same transaction. Scope revisions and assessment bindings survive audit cleanup.
 
-See [testing](TESTING.md) for offline policy acceptance fixtures and the [database design](DATABASE.md) for proposed audit fields.
+See [testing](TESTING.md) for offline policy acceptance fixtures and the [database design](DATABASE.md) for stored fields.

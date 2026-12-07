@@ -6,7 +6,7 @@ AutoRecon is a Python command-line project for authorized security assessments. 
 
 ## Current release
 
-The workspace implements Phases 1 and 2. The installed command and `python -m autorecon` share the same Typer application.
+The workspace implements Phases 1 and 2 and the offline scope review portion of Phase 3. The installed command and `python -m autorecon` share the same Typer application.
 
 | Entry point | Current behavior |
 |---|---|
@@ -24,7 +24,7 @@ Configuration precedence is command options, root CLI options, environment, YAML
 | ID | Requirement | Acceptance |
 |---|---|---|
 | PR-01 | Support clear help, validation, and stable exit codes. | Implemented in Phase 2. Exit codes and error messages distinguish success, invalid input, operational failure, and unavailable functions. |
-| PR-02 | Require explicit authorization and an approved scope before any future interaction with a target. | Pending Phase 3. Missing or invalid approval, expired scope, excluded destinations, and unverifiable scope decisions fail closed. |
+| PR-02 | Require explicit authorization and an approved scope before any future interaction with a target. | The offline policy denies missing approval, expired scope, excluded destinations, and invalid evidence. Live enforcement remains pending. |
 | PR-03 | Represent domain, IPv4, IPv6, CIDR, service, and web endpoint evidence accurately. | Planned. Observations preserve source and time and can be associated with an approved assessment. |
 | PR-04 | Define assessment limits, cancellation, and recovery semantics. | Planned. Coverage records distinguish completed, partial, failed, skipped, interrupted, and canceled work. |
 | PR-05 | Store assessment history and provide HTML, Markdown, and JSON exports. | Planned. All formats use a consistent assessment snapshot and distinguish zero findings from missing evidence. |

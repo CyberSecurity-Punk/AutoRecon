@@ -18,23 +18,20 @@ flowchart TD
     Commands --> Errors["Exit code and diagnostic presentation"]
 ```
 
-## Planned responsibilities
+## Phase 3 policy boundary
 
 Keep CLI presentation, policy, evidence processing, storage, and report rendering in distinct components. Policy owns scope decisions. Typed domain models represent approvals, assets, endpoints, and observations. Evidence processing normalizes and deduplicates observations while preserving provenance. The repository owns persistence and history. Reporting reads a consistent assessment snapshot.
 
-The following diagram shows the intended relationship between policy and stored evidence. It describes a decision and reporting boundary. These components remain unimplemented.
+The offline scope review separates policy evaluation from SQLite storage. The storage layer binds each assessment to an immutable scope revision, records decisions, and performs explicit audit cleanup. The policy layer evaluates supplied target, DNS, observed-peer, and redirect evidence. The CLI retains its offline preflight behavior. Reporting and the general assessment repository remain planned.
 
 ```mermaid
 flowchart TD
     Approval["Engagement approval and scope revision"] --> Policy["Authorization and scope policy"]
-    Candidate["Candidate target or supplied observation"] --> Policy
+    Candidate["Supplied target, DNS, peer or redirect evidence"] --> Policy
     Policy --> Decision["Decision with reason and scope revision"]
-    Decision --> Audit["Scope audit record"]
-    Decision -->|Accepted evidence| Evidence["Evidence normalization"]
-    Evidence --> Repository["Assessment repository"]
-    Audit --> Repository
-    Repository --> Snapshot["Consistent assessment snapshot"]
-    Snapshot --> Reports["HTML, Markdown and JSON reports"]
+    Decision --> Audit["SQLite audit event"]
+    Approval --> Archive["SQLite scope revision and assessment binding"]
+    Archive --> Policy
 ```
 
-The original design also reserves an orchestration layer, resource limits, execution state, and cancellation for later phases. The current application has no assessment scheduler or network execution path. See [module responsibilities](MODULES.md), [security](SECURITY.md), and the [persistence design](DATABASE.md).
+The review has no live resolver or network transport. Evidence can come from offline fixtures. A future transport would need to enforce the approved destination immediately before contact and verify the observed peer. The original design also reserves resource limits, execution state, and cancellation for later phases. See [module responsibilities](MODULES.md), [security](SECURITY.md), and the [persistence design](DATABASE.md).
