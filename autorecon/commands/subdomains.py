@@ -8,11 +8,16 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from autorecon.commands._common import command_errors, command_settings, unavailable
-from autorecon.core.exceptions import ConfigurationError, TargetValidationError
+from autorecon.commands._common import (
+    command_errors,
+    command_settings,
+    prepare_evidence_import,
+    unavailable,
+)
+from autorecon.core.exceptions import TargetValidationError
 from autorecon.core.scope import canonical_domain
-from autorecon.models.hostnames import MAX_HOSTNAME_ROWS, validate_source_label
-from autorecon.modules.subdomains.service import read_hostname_file, require_local_file
+from autorecon.models.hostnames import MAX_HOSTNAME_ROWS
+from autorecon.modules.subdomains.service import read_hostname_file
 from autorecon.storage.scope_review import ScopeReview
 
 
@@ -65,18 +70,16 @@ def subdomains(
                 "Target syntax is valid. Subdomain enumeration is unavailable. "
                 "Use --input to import supplied evidence."
             )
-        if not authorized or assessment_id is None or scope_db is None:
-            raise ConfigurationError(
-                "Import requires --authorized, --assessment-id, and --scope-db."
-            )
-        if input_file is None and not dry_run:
-            raise ConfigurationError("Choose a local hostname file with --input.")
-        validate_source_label(source)
-        database = require_local_file(scope_db)
-        ScopeReview(database, read_only=True).validate_hostname_parent(assessment_id, parent)
+        database, assessment_id = prepare_evidence_import(
+            parent,
+            scope_db,
+            assessment_id,
+            input_file,
+            authorized=authorized,
+            dry_run=dry_run,
+            source=source,
+        )
         if dry_run:
-            if input_file is not None:
-                require_local_file(input_file)
             Console().print(
                 "[green]Dry run passed.[/green] Assessment and import options are valid."
             )

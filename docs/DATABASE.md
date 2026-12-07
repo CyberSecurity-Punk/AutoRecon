@@ -23,6 +23,12 @@ DNS failure, timeout, missing answers, invalid evidence, and an address outside 
 
 The two tables are added to existing databases when opened for writes. Repeated observations from the same source with the same original spelling leave the existing row intact. Distinct source labels or valid variants preserve provenance. Each processed record has an audit event. Rejected values have reason codes only. Findings, observations, and row decisions commit together, or roll back together.
 
+## Imported HTTP evidence
+
+`http_observations` appends an observation ID, assessment UUID, hostname, scheme, standard port, reported outcome, optional status and error category, optional final origin, observed and imported times, source label, and bounded metadata. A foreign key requires a previously accepted hostname in the same assessment. The assessment provides the immutable scope revision. The assessment and observation times form the retrieval index. The table is added when a scope database opens for writes.
+
+Reimporting a record appends a historical observation. Existing records are preserved. Import and audit writes share one transaction. Rejected records leave audit reasons only. Full URLs and raw DNS and peer evidence are excluded from both the table and the audit log.
+
 ## Proposed general assessment tables and relationships
 
 | Table | Primary key and relationships | Important fields and indexes |

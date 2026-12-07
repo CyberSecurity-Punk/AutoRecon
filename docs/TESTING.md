@@ -6,6 +6,8 @@ The Phase 2 verification on Windows with Python 3.12.10 recorded 64 passing offl
 
 Phase 3 verification on the same environment recorded 113 passing offline tests, including 49 scope and audit cases. After adding local hostname import, 119 offline tests passed. A smoke test with the installed CLI verified a read-only dry run and an import with one acceptance, one rejection, and one duplicate.
 
+After adding HTTP evidence import, 137 offline tests passed. The HTTP import fixtures cover reported successes and failures, inherited scope, missing hostname evidence, mixed addresses, exact peer matching, redirect review, audit rollback, and a read-only CLI dry run. They block DNS, HTTP, connection, and subprocess calls.
+
 | Test suite | Current coverage |
 |---|---|
 | `tests/test_cli.py` | Startup, help, version, command registration, exit codes, argument errors, redaction, configuration precedence, dry-run behavior, and mocked version checks. |
@@ -14,6 +16,7 @@ Phase 3 verification on the same environment recorded 113 passing offline tests,
 | `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
 | `tests/test_scope_review.py` | Scope approval, immutable revisions, reassessment, expiry, domain and network boundaries, offline DNS and peer evidence, redirects, audit redaction, and retention rollback. |
 | `tests/test_hostname_import.py` | Scope and base-domain matching, lookalikes, pinned revisions, duplicate provenance, expiry and write-error rollback, file limits, and a read-only CLI dry run. |
+| `tests/test_http_observation_import.py` | Reported HTTP statuses and reachability, accepted-hostname restrictions, scope and peer decisions, redacted persistence, and offline CLI behavior. |
 
 Run these checks with the project virtual environment active.
 

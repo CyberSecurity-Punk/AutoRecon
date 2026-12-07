@@ -24,6 +24,14 @@ from autorecon.models.hostnames import (
     HostnameObservation,
     validate_source_label,
 )
+from autorecon.models.http_observations import (
+    MAX_HTTP_RECORDS,
+    HTTPImportSummary,
+    HTTPMetadata,
+    HTTPObservation,
+    StoredHTTPObservation,
+)
+from autorecon.modules.hosts.service import parse_http_observation, review_http_observation
 from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_RETENTION_DAYS = 90
@@ -78,6 +86,26 @@ CREATE TABLE IF NOT EXISTS hostname_observations (
     PRIMARY KEY (assessment_id, hostname, source, original_hostname),
     FOREIGN KEY (assessment_id, hostname) REFERENCES hostname_findings (assessment_id, hostname)
 );
+CREATE TABLE IF NOT EXISTS http_observations (
+    observation_id INTEGER PRIMARY KEY,
+    assessment_id TEXT NOT NULL,
+    hostname TEXT NOT NULL,
+    scheme TEXT NOT NULL CHECK (scheme IN ('http', 'https')),
+    port INTEGER NOT NULL CHECK (
+        (scheme = 'http' AND port = 80) OR (scheme = 'https' AND port = 443)
+    ),
+    outcome TEXT NOT NULL CHECK (outcome IN ('reachable', 'unreachable', 'failed')),
+    http_status INTEGER,
+    error_category TEXT,
+    final_origin TEXT,
+    observed_at TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    metadata TEXT NOT NULL,
+    FOREIGN KEY (assessment_id, hostname) REFERENCES hostname_findings (assessment_id, hostname)
+);
+CREATE INDEX IF NOT EXISTS http_observations_assessment_time
+ON http_observations (assessment_id, observed_at, observation_id);
 """
 
 
@@ -355,6 +383,131 @@ class ScopeReview:
                     row["source"],
                     datetime.fromisoformat(row["first_seen_at"]),
                     datetime.fromisoformat(row["observed_at"]),
+                )
+                for row in rows
+            )
+
+    def import_http_observations(
+        self, assessment_id: UUID, parent: str, records: Sequence[str], *, source: str
+    ) -> HTTPImportSummary:
+        """Review supplied JSON records and append accepted evidence and audit atomically."""
+        validate_source_label(source)
+        if isinstance(records, (str, bytes)) or len(records) > MAX_HTTP_RECORDS:
+            raise ConfigurationError(
+                f"Supply a sequence of at most {MAX_HTTP_RECORDS} HTTP records."
+            )
+        counts = {"reachable": 0, "unreachable": 0, "rejected": 0, "failed": 0}
+        with self._connection(write=True) as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            now = _utc(self._clock())
+            parent, policy = self._hostname_policy(revision, parent, now)
+            for raw in records:
+                observation = parse_http_observation(raw)
+                hostname = None
+                reason = "invalid_http_observation"
+                if observation is not None:
+                    hostname, reason = self._hostname_decision(parent, observation.hostname, policy)
+                    if hostname is not None:
+                        prior = connection.execute(
+                            "SELECT 1 FROM hostname_findings "
+                            "WHERE assessment_id = ? AND hostname = ?",
+                            (str(assessment_id), hostname),
+                        ).fetchone()
+                        reason = (
+                            review_http_observation(
+                                hostname, observation, policy, revision.approved_at, now
+                            )
+                            if prior is not None
+                            else "hostname_not_in_assessment"
+                        )
+                allowed = False
+                if hostname is not None and observation is not None and reason == "allowed":
+                    self._save_http_observation(
+                        connection, assessment_id, hostname, observation, source, now
+                    )
+                    counts[observation.outcome] += 1
+                    reason = observation.error_category or observation.outcome
+                    allowed = True
+                else:
+                    counts["rejected"] += 1
+                self._event(
+                    connection,
+                    now,
+                    "http_import",
+                    reason,
+                    revision,
+                    assessment_id=assessment_id,
+                    allowed=allowed,
+                )
+            if not revision.approved_at <= _utc(self._clock()) < revision.expires_at:
+                raise AuthorizationError("The assessment approval expired during import.")
+        return HTTPImportSummary(
+            sum(counts.values()),
+            counts["reachable"],
+            counts["unreachable"],
+            counts["rejected"],
+            counts["failed"],
+        )
+
+    @staticmethod
+    def _save_http_observation(
+        connection: sqlite3.Connection,
+        assessment_id: UUID,
+        hostname: str,
+        item: HTTPObservation,
+        source: str,
+        now: datetime,
+    ) -> None:
+        final_origin = (
+            f"{item.scheme}://{hostname}:{item.port}" if item.final_url is not None else None
+        )
+        connection.execute(
+            """INSERT INTO http_observations
+            (assessment_id, hostname, scheme, port, outcome, http_status, error_category,
+             final_origin, observed_at, imported_at, source, metadata)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                str(assessment_id),
+                hostname,
+                item.scheme,
+                item.port,
+                item.outcome,
+                item.http_status,
+                item.error_category,
+                final_origin,
+                _timestamp(_utc(item.observed_at)),
+                _timestamp(now),
+                source,
+                item.metadata.model_dump_json(),
+            ),
+        )
+
+    def http_observations(self, assessment_id: UUID) -> tuple[StoredHTTPObservation, ...]:
+        """Read the assessment's accepted historical HTTP evidence."""
+        with self._connection() as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            rows = connection.execute(
+                """SELECT * FROM http_observations WHERE assessment_id = ?
+                ORDER BY observed_at, observation_id""",
+                (str(assessment_id),),
+            )
+            return tuple(
+                StoredHTTPObservation(
+                    row["observation_id"],
+                    assessment_id,
+                    revision.scope_id,
+                    revision.revision,
+                    row["hostname"],
+                    row["scheme"],
+                    row["port"],
+                    row["outcome"],
+                    row["http_status"],
+                    row["error_category"],
+                    row["final_origin"],
+                    datetime.fromisoformat(row["observed_at"]),
+                    datetime.fromisoformat(row["imported_at"]),
+                    row["source"],
+                    HTTPMetadata.model_validate_json(row["metadata"]),
                 )
                 for row in rows
             )

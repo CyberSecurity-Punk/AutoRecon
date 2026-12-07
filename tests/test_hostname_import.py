@@ -17,8 +17,9 @@ from autorecon.core.exceptions import (
 )
 from autorecon.core.scope import DomainRule, ScopeRules
 from autorecon.models.hostnames import HostnameImportSummary
-from autorecon.modules.subdomains.service import MAX_INPUT_BYTES, read_hostname_file
+from autorecon.modules.subdomains.service import read_hostname_file
 from autorecon.storage.scope_review import RevisionReason, ScopeReview
+from autorecon.utils.evidence_file import MAX_INPUT_BYTES
 
 
 @pytest.fixture

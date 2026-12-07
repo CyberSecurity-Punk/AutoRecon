@@ -6,6 +6,8 @@ Assessment commands are offline syntax and configuration checks. `tools` invokes
 
 Hostname import requires an existing, acknowledged assessment. The CLI also requires explicit acknowledgement for the import. The base must be in scope, and each saved hostname must be a strict subdomain of the base and allowed by the pinned revision. An expiry or audit-write failure rolls back the batch. Rejected raw values are omitted from SQLite. Audit events carry a reason and the assessment and revision references. Stored observations describe historical evidence. They grant no permissions.
 
+HTTP observation import also requires a previously accepted hostname and an explicitly approved origin with the standard HTTP or HTTPS port. Reported responses require complete supplied DNS evidence and an observed peer matching the supplied expected address. Supplied final URLs must match the approved origin. The importer retains the origin only, omitting raw URL paths, queries, credentials, DNS addresses, and peers. Optional response metadata is untrusted printable text with size limits. Audit events omit the raw evidence and metadata.
+
 ## Mandatory policy for future target contact
 
 1. **Validity.** Parse and normalize domain names, IPv4 and IPv6 addresses, CIDRs, and applicable URLs. Accept a CIDR only when its prefix and network boundary are valid. Syntax conveys no permission.

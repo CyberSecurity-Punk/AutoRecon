@@ -13,3 +13,5 @@ Recovered the nine Phase 0 documents and preserved phases 0 through 11 in the [r
 Linux verification and checks with installed external binaries remain pending.
 
 The hostname evidence import accepts a local UTF-8 file for an existing assessment. It checks every hostname against the pinned revision and the requested base, then commits accepted records and redacted audit decisions together. All 119 offline tests passed, and the installed CLI passed dry-run and import smoke tests. The Subfinder version check remains separate and automated discovery is unavailable.
+
+The HTTP evidence importer accepts local JSON Lines for hostnames already accepted in the same assessment. It reviews reported outcomes and supplied scope, DNS, peer, and redirect evidence, and appends evidence and redacted audit decisions. All 137 offline tests passed. ProjectDiscovery HTTPX remains a version check. Live detection, connection-time verification, and request concurrency remain unavailable.

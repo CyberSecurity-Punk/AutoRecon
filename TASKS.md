@@ -31,6 +31,12 @@
 - [x] Add scoped local hostname import with provenance, deduplication, transactional audit, and offline CLI checks.
 - [ ] Automated passive discovery remains pending.
 
+## Phase 5
+
+- [x] Import supplied HTTP observations under the pinned scope and require earlier hostname acceptance.
+- [x] Verify supplied address evidence and commit observations with redacted audit decisions.
+- [ ] Live probing and transport enforcement remain pending.
+
 ## Pending
 
 - [ ] Reconcile the scaffold against the Phase 0 specifications when those files are available.

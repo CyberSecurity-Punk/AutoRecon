@@ -36,7 +36,8 @@ Use any Python interpreter version 3.12 or later. The three external binaries ar
 | `autorecon scan --target example.com --dry-run` | Check target syntax and effective settings offline. Supports `--config`, `--output`, `--workers`, and `--timeout`. |
 | `autorecon scan --target example.com` | Run preflight and report that scan execution is unavailable. |
 | `autorecon subdomains` | Import a local hostname file into an existing approved assessment. With only `--target`, perform syntax validation. |
-| `autorecon hosts`, `ports`, `directories` | Require `--target` and validate its syntax. Execution is unavailable. |
+| `autorecon hosts` | Import local HTTP observations for previously accepted hostnames. With only `--target`, perform syntax validation. |
+| `autorecon ports`, `directories` | Require `--target` and validate its syntax. Execution is unavailable. |
 | `autorecon history` | Report that scan history is unavailable. |
 | `autorecon report --scan-id scan_42 --format html` | Validate the identifier and format. Report generation is unavailable. Formats are `html`, `markdown`, and `json`. |
 
@@ -55,6 +56,18 @@ autorecon subdomains --target example.test --scope-db assessment.sqlite3 --asses
 The dry run checks authorization, the base domain, and local file paths. Run the command without `--dry-run` to save evidence and see counts for input records, newly accepted hostnames, rejections, and duplicates. A hostname must be a strict subdomain of the base and covered by the assessment scope. The import processes supplied records offline. Subfinder remains available only through the existing local version check.
 
 Set `hostname_max_accepted` in YAML, export `AUTORECON_HOSTNAME_MAX_ACCEPTED`, or pass `--max-accepted` to change the default cap of 1,000 new hostnames per import. The file limit is 1 MiB or 10,000 non-empty rows. Retrieve saved observations through `ScopeReview.hostname_observations(assessment_id)`.
+
+## Importing HTTP observations
+
+Use a UTF-8 JSON Lines file with one supplied observation per line. The hostname must already be accepted in the same assessment. The pinned scope must explicitly approve the web origin and any supplied address evidence. Use the actual observation time, which must fall within the assessment's approval window.
+
+```shell
+autorecon hosts --target example.test --scope-db assessment.sqlite3 --assessment-id ASSESSMENT_UUID --authorized --input observations.jsonl --source inventory --dry-run
+```
+
+For a reported response, supply `hostname`, `scheme`, `outcome` set to `reachable`, `observed_at`, `http_status`, `dns_answers`, `expected_ip`, and `observed_peer`. Supply an `error_category` for an `unreachable` or `failed` observation. Optional `metadata` can hold title, server, content type, TLS status or expiry, and response time. See the [API design](docs/API_DESIGN.md) for classification details.
+
+The dry run checks the assessment and local paths without reading or storing observations. Remove `--dry-run` to import up to 1 MiB and 1,000 records. Retrieve saved evidence through `ScopeReview.http_observations(assessment_id)`. These are reported outcomes. HTTP requests and live peer verification are unavailable.
 
 | Exit code | Meaning |
 |---|---|

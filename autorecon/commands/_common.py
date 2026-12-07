@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from traceback import walk_tb
 from typing import Annotated
+from uuid import UUID
 
 import typer
 from rich.console import Console
@@ -21,6 +22,9 @@ from autorecon.core.exceptions import (
     StorageError,
     TargetValidationError,
 )
+from autorecon.models.hostnames import validate_source_label
+from autorecon.storage.scope_review import ScopeReview
+from autorecon.utils.evidence_file import require_local_file
 from autorecon.utils.file_manager import validate_directory
 
 ConfigOption = Annotated[str | None, typer.Option("--config", help="Use a local YAML file.")]
@@ -79,6 +83,29 @@ def validate_output_directory(path: Path) -> None:
         validate_directory(path)
     except StorageError as exc:
         raise ConfigurationError(f"Invalid results directory. {exc}") from None
+
+
+def prepare_evidence_import(
+    parent: str,
+    scope_db: Path | None,
+    assessment_id: UUID | None,
+    input_file: Path | None,
+    *,
+    authorized: bool,
+    dry_run: bool,
+    source: str,
+) -> tuple[Path, UUID]:
+    """Check local files and the pinned assessment without writing."""
+    if not authorized or assessment_id is None or scope_db is None:
+        raise ConfigurationError("Import requires --authorized, --assessment-id, and --scope-db.")
+    if input_file is None and not dry_run:
+        raise ConfigurationError("Choose a local evidence file with --input.")
+    validate_source_label(source)
+    database = require_local_file(scope_db)
+    ScopeReview(database, read_only=True).validate_hostname_parent(assessment_id, parent)
+    if input_file is not None and dry_run:
+        require_local_file(input_file)
+    return database, assessment_id
 
 
 def unavailable(message: str) -> None:

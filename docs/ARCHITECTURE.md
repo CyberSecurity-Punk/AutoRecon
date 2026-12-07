@@ -16,6 +16,8 @@ flowchart TD
     Preflight --> Paths
     Commands --> HostnameImport["Local hostname file import"]
     HostnameImport --> ScopeReview["Pinned scope review and SQLite evidence"]
+    Commands --> HTTPImport["Local HTTP observation import"]
+    HTTPImport --> ScopeReview
     Commands --> Tools["Local executable version checks"]
     Commands --> Errors["Exit code and diagnostic presentation"]
 ```
@@ -41,3 +43,5 @@ Evidence comes from the caller or an offline fixture. The review can compare a s
 ## Hostname evidence import
 
 The CLI reads bounded records from a local UTF-8 file. The scope store loads the assessment's immutable revision, evaluates each normalized hostname, and commits accepted observations with audit decisions in one transaction. Dry-run preflight reads the existing scope database in read-only mode. The local tool checker stays separate from import.
+
+HTTP observation import reuses the read-only assessment preflight and file reader. The store checks that a hostname was previously accepted in the same assessment before reviewing its supplied origin and address evidence. Accepted observations and redacted audit decisions commit together. HTTPX remains a separate version check. There is no HTTP transport, request scheduler, or rate-limiting runtime in this importer.

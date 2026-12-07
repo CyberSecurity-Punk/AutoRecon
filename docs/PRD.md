@@ -6,7 +6,7 @@ AutoRecon is a Python command-line project for authorized security assessments. 
 
 ## Current release
 
-The workspace implements Phases 1 and 2, offline scope review from Phase 3, and local hostname evidence import. The installed command and `python -m autorecon` share the same Typer application.
+The workspace implements Phases 1 and 2, offline scope review from Phase 3, and local hostname and HTTP evidence import. The installed command and `python -m autorecon` share the same Typer application.
 
 | Entry point | Current behavior |
 |---|---|
@@ -15,7 +15,8 @@ The workspace implements Phases 1 and 2, offline scope review from Phase 3, and 
 | `config show`, `config validate` | Show redacted effective settings or validate settings and output directory paths. |
 | `scan --target example.com --dry-run` | Validate target syntax, settings, and the results path offline. |
 | `subdomains --input` | Import local hostname evidence under an existing approved assessment and retain provenance. |
-| `scan`, `hosts`, `ports`, `directories` | Validate applicable inputs and report that execution is unavailable. |
+| `hosts --input` | Import supplied HTTP observations for previously accepted hostnames. |
+| `scan`, `ports`, `directories` | Validate applicable inputs and report that execution is unavailable. |
 | `history`, `report` | Report unavailability. The report command also validates the scan identifier and the HTML, Markdown, or JSON format. |
 
 Configuration precedence is command options, root CLI options, environment, YAML, then built-in defaults. See the [API design](API_DESIGN.md) for the exact loading contract and the [README](../README.md) for usage.

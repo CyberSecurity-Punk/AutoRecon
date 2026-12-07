@@ -34,8 +34,12 @@ Exit code `0` means success, `1` an operational error, `2` invalid arguments or 
 | `validate_hostname_parent(assessment_id, parent)` | Check the base domain and active assessment for a dry run. Use `ScopeReview(path, read_only=True)` to avoid schema or audit writes. |
 | `import_hostnames(assessment_id, parent, hostnames, source=..., max_accepted=1000)` | Validate every supplied hostname against the pinned revision and base domain. Save accepted evidence and redacted audit decisions together. Return counts after commit. |
 | `hostname_observations(assessment_id)` | Read historical provenance and timestamps for accepted hostname observations, including their scope revision. |
+| `import_http_observations(assessment_id, parent, records, source=...)` | Review local JSON Lines records against the same assessment's accepted hostnames, pinned scope, and supplied DNS and peer evidence. Append accepted evidence and audit decisions together. |
+| `http_observations(assessment_id)` | Read the stored observations, retained metadata, and original scope revision. |
 
 These methods issue no DNS lookups or requests. Callers supply all evidence. A peer-evidence decision does not establish whether a real socket enforced the decision. Audit entries contain event kind, UTC time, opaque identifiers, outcome, and reason. A decision is returned only after its audit write succeeds.
+
+HTTP records use `hostname`, `scheme`, `outcome`, and timezone-aware `observed_at`. Reported responses require `http_status`, `dns_answers`, `expected_ip`, and `observed_peer`. HTTP error statuses still indicate a reported response. Use `unreachable` for `connection_refused` or `network_unreachable`. Use `failed` for other supplied errors, including DNS failures, timeouts, and TLS errors. Without address evidence those outcomes remain caller reports. Optional `final_url` is reviewed without following it. Optional `metadata` supports title, server, content type, TLS validity and expiry, and response time.
 
 ## Planned data contracts
 
