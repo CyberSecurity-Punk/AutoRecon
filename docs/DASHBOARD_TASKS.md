@@ -18,10 +18,10 @@ No operational assessment database was found in the checkout. Before testing wit
 | D2 | Build frontend layout, navigation, and representative page states. | Complete |
 | D3 | Implement the read-only FastAPI backend and security middleware. | Complete |
 | D4 | Connect SQLite and build the assessment overview. | Complete |
-| D5 | Add hostname search, filters, pagination, and details. | Pending |
-| D6 | Add HTTP observations and charts for reported evidence. | Pending |
-| D7 | Add retained audit activity and scope revision details. | Pending |
-| D8 | Add safe local CSV export and responsive refinements. | Pending |
+| D5 | Add hostname search, filters, pagination, and details. | Complete |
+| D6 | Add HTTP observations and charts for reported evidence. | Complete |
+| D7 | Connect retained audit events to the selected assessment and pinned scope revision. | Complete |
+| D8 | Add safe local CSV export and responsive refinements. | Complete |
 | D9 | Test security boundaries, integrate, and prepare a localhost-only release. | Pending |
 
 ## Planned verification
@@ -78,3 +78,40 @@ Run the local frontend from `dashboard/` with `npm ci` and `npm run dev`, then o
 - [x] Verify the browser against the running FastAPI server and a disposable SQLite fixture with two assessment revisions. Confirm the database hash stays unchanged.
 
 [Local launch](DASHBOARD_ARCHITECTURE.md#local-launch) · [Product scope](DASHBOARD_PRD.md) · [API and aggregation semantics](DASHBOARD_API.md#overview-semantics) · [Design](DASHBOARD_DESIGN.md) · [Security](DASHBOARD_SECURITY.md)
+
+## D5 handoff
+
+- [x] Share the live assessment selection across Overview and Hostnames.
+- [x] Connect the hostname list and detail GET routes with pinned revision checks, bounded filters, sorting, and server pagination.
+- [x] Show accepted hostname evidence, recorded provenance, and reported HTTP observations. Keep rejected decisions out of the accepted inventory.
+- [x] Handle loading, empty, and retry states. Cancel superseded requests and close stale details on assessment changes.
+- [x] Keep the standalone HTTP Observations and Audit pages on labeled sample data.
+- [x] Pass TypeScript, the production Vite build, 25 Vitest tests, 3 Playwright viewport checks, and 155 Python regression tests.
+- [x] Verify scoped search and details through the browser and running FastAPI with two pinned revisions. Confirm the disposable SQLite fixture's SHA-256 hash stays unchanged.
+
+## D6 handoff
+
+- [x] Use the shared live selector and scoped observation GET endpoint for the table and drawer.
+- [x] Connect exact hostname, scheme, outcome, status family, exact status, TLS, and UTC date filters with server-side sorting and pagination.
+- [x] Plot assessment-wide daily HTTP counts and latest endpoint outcomes from the overview endpoint. Document the status-family limitation and available chart data.
+- [x] Preserve recorded outcomes, nullable fields, and pinned assessment revisions. Distinguish empty assessments from filtered results and retry table and charts independently.
+- [x] Keep Audit on labeled sample data.
+- [x] Pass 33 Vitest tests, 3 Playwright viewport checks, 155 Python regression tests, TypeScript, the production build, Ruff, and `pip check`.
+- [x] Verify the observation table, exact status filter, and assessment-wide charts against running FastAPI and disposable SQLite. Confirm that switching between two pinned revisions preserves isolation and the fixture database hash stays unchanged.
+
+## D7 handoff
+
+- [x] Connect Audit to the shared assessment selector and read-only audit endpoint.
+- [x] Send allowlisted event type, decision, exact reason code, and UTC date filters. Keep scope revision pinned and sort and paginate on the server.
+- [x] Show recorded decisions and reason codes. Distinguish unrecorded decisions, unrecognized codes, and unavailable targets.
+- [x] Open hostname rejection decisions from Hostnames under the same assessment binding.
+- [x] Cancel stale reads and handle loading, empty, and retry states.
+- [x] Verify frontend kind and reason filters against FastAPI's allowlists. Pass 40 Vitest tests, 3 Playwright viewport checks, 155 Python regression tests, TypeScript, the production build, Ruff, and `pip check`.
+- [x] Verify browser-to-FastAPI audit drilldown and redaction with two pinned revisions. Confirm that the disposable SQLite fixture's SHA-256 hash stays unchanged.
+
+## D8 handoff
+
+- [x] Export all matching hostname, HTTP observation, and audit records through their existing GET routes. Keep filters, sorting, and pinned assessment context throughout pagination.
+- [x] Validate counts and identities, recheck multi-page projections, stop on failures or detected changes, and allow cancellation.
+- [x] Quote UTF-8 CSV fields, protect formula-like text, preserve UTC precision, and exclude sensitive and redacted values.
+- [x] Improve compact table guidance, long-value wrapping, touch targets, chart labels, and export focus feedback.

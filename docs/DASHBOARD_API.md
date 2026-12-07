@@ -4,7 +4,7 @@
 
 All application routes use GET on the dashboard's loopback origin. All assessment routes take a canonical UUID. Resolve the requested assessment to `(scope_id, revision)` once in the read transaction. Query findings and HTTP observations by `assessment_id`, with both `assessment_id` and `hostname` for hostname-specific joins. Filter audit rows by assessment ID, scope ID, and pinned revision. Include `assessment_id`, `scope_id`, and `revision` on every assessment-specific response. The caller cannot override the revision or choose a file through the API.
 
-Paginated responses contain `items`, `page`, `page_size`, and `total`. Defaults are page 1 and 25 records. Cap page size at 100 and page at 10,000. Sortable list endpoints accept `sort` from the listed keys and `direction` of `asc` or `desc`. Use stable tie-breakers. Compute the page and count in the same short read transaction. Independent page requests can reflect new CLI imports or audit cleanup. Dates are UTC ISO 8601 strings. Time filters use inclusive `from` and exclusive `to`. Counts are nonnegative integers. Validate enum filters, ranges, dates, and canonical hostnames with Pydantic. Treat `q` as a literal case-insensitive hostname substring and cap it at 253 characters.
+Paginated responses contain `items`, `page`, `page_size`, and `total`. Defaults are page 1 and 25 records. Cap page size at 100 and page at 10,000. Sortable list endpoints accept `sort` from the listed keys and `direction` of `asc` or `desc`. Use stable tie-breakers. Compute the page and count in the same short read transaction. Independent page requests can reflect new CLI imports or audit cleanup. Dates are UTC ISO 8601 strings. Time filters use inclusive `from` and exclusive `to`. Ranges must span at most 366 days. With a single bound, the API sets a 366-day window starting at `from` or ending at `to`. Counts are nonnegative integers. Validate enum filters, ranges, dates, and canonical hostnames with Pydantic. Treat `q` as a literal case-insensitive hostname substring and cap it at 253 characters.
 
 | Endpoint | Filters and ordering | Response |
 |---|---|---|
@@ -27,7 +27,7 @@ Paginated responses contain `items`, `page`, `page_size`, and `total`. Defaults 
 | `HostnameProvenance` | `source`, `original_hostname`, and `observed_at`, displayed as reported text. |
 | `HostnameDetail` | Scoped `hostname` summary, `provenance` and `observations` pages. `rejection_reason` and `related_audit_events` are null because details contain accepted evidence and the schema has no hostname-to-audit linkage. |
 | `HTTPObservation` | `observation_id`, `hostname`, `scheme`, `port`, `outcome`, nullable `http_status`, `error_category`, `final_origin`, `observed_at`, `imported_at`, `source`, and `tls_status`. Nested metadata exposes nullable `content_type` as media type only, `tls_valid`, `tls_expires_at`, and `response_time_ms`. Free-form title and server values are excluded by default. |
-| `AuditEvent` | `event_id`, `occurred_at`, `kind`, nullable boolean `allowed`, and `reason`. Map null decisions to `unrecorded` in the UI. |
+| `AuditEvent` | `event_id`, `occurred_at`, `kind`, nullable boolean `allowed`, and `reason`. Map null decisions to `unrecorded` in the UI. The API projects stored kind and reason values outside their allowlists to `unrecognized`. Reason filtering matches exact allowlisted codes. |
 | `Error` | `{error: {code, message}}`. Return 404 for unknown assessments or hostnames within them, 422 for invalid input, and 503 for unusable data. Redact user input from validation errors and suppress SQL, paths, and stack traces. |
 
 ## Overview semantics
@@ -49,4 +49,4 @@ Bucket accepted hostnames by `first_seen_at`, HTTP rows by `observed_at`, and re
 
 ## Implementation constraints
 
-The repository binds values as SQL parameters and maps sort keys to fixed fragments. Responses omit database paths, operator IDs, raw JSON blobs, and sensitive request data. The React Overview uses the assessment list and overview GET contracts with credential-free loopback requests. It rejects responses with a different scope context and discards stale responses on assessment changes. Hostnames, HTTP Observations, and Audit still use sample data. [Read-only and privacy controls](DASHBOARD_SECURITY.md)
+The repository binds values as SQL parameters and maps sort keys to fixed fragments. Responses omit database paths, operator IDs, raw JSON blobs, and sensitive request data. Overview, Hostnames, HTTP Observations, and Audit use the assessment list and their respective GET contracts with credential-free loopback requests. They reject responses with a different scope context and discard stale responses on assessment changes. [Read-only and privacy controls](DASHBOARD_SECURITY.md)

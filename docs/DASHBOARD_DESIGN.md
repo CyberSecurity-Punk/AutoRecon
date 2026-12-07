@@ -102,4 +102,10 @@ Use one page heading, labeled controls, semantic table headers with `aria-sort`,
 
 Target WCAG 2.2 AA. Require a contrast ratio of at least 4.5:1 for normal text and 3:1 for visible functional boundaries and focus indicators. Verify the built components, including hover, selected, and focus states. Provide data summaries alongside charts. [WCAG text contrast guidance](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 
-Keep loading, unavailable data, filtered zero matches, and evidence not recorded distinct. Handle incompatible or unconfigured local databases with a safe message and Retry. CSV export is defined for D8. [API contract](DASHBOARD_API.md) · [Security](DASHBOARD_SECURITY.md)
+Keep loading, unavailable data, filtered zero matches, and evidence not recorded distinct. Handle incompatible or unconfigured local databases with a safe message and Retry. At compact widths, each evidence table shows a horizontal scrolling hint and keeps the labeled scroll region keyboard-focusable. Long hostnames and reason codes wrap in the table and drawer, and details, pagination, and export controls retain touch-sized targets. Overview stat values align across each card row and the chart increases spacing between date labels.
+
+### CSV export
+
+Hostnames, HTTP Observations, and Audit each provide an **Export CSV** button beside the table heading. It downloads every record matching the applied filters in the current sort order, independently of the visible table page. The filename contains the dataset, full assessment ID, and pinned revision. Those identifiers appear in each exported row's context columns.
+
+The control announces progress, enables keyboard cancellation, and restores focus when the download starts or the user cancels. Changing the assessment, dataset, or filters cancels an in-progress export. The browser offers a download after all matching pages pass validation. An import or audit cleanup can change the results and trigger a retry. A snapshot identifier or a single-transaction stream would let an export continue when evidence is changing. [API contract](DASHBOARD_API.md) · [Security](DASHBOARD_SECURITY.md)

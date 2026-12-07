@@ -28,7 +28,7 @@ Four uniqueness indexes support the text and composite primary keys. The integer
 - `database.py` opens and verifies select-only SQLite snapshots. `repository.py` owns scoped SELECTs, projections, and overview aggregations.
 ```mermaid
 flowchart LR
-    Browser["React Overview and Recharts in local browser"] -->|Assessment list and overview GETs| API["FastAPI routes on loopback"]
+    Browser["React dashboard in local browser"] -->|Assessment and evidence GETs| API["FastAPI routes on loopback"]
     API --> Services["Pydantic schemas and assessment views"]
     Services --> Reader["SELECT-only repository"]
     Reader -->|SQLite URI mode ro| Database["Existing AutoRecon SQLite file"]
@@ -39,9 +39,29 @@ The launch configuration pins a local database path. Startup checks readiness an
 
 ## D4 Overview integration
 
-`dashboard/src/services/` owns the loopback API address, GET requests, timeouts, user-safe errors, and runtime decoders for the fields the Overview consumes. Every overview payload must match the selected assessment ID, scope ID, and pinned revision. Hostnames, HTTP Observations, and Audit continue to display labeled sample data and use an independent sample selector.
+`dashboard/src/services/` owns the loopback API address, GET requests, timeouts, user-safe errors, and runtime decoders. Every overview payload must match the selected assessment ID, scope ID, and pinned revision.
 
 The `overviewAssessment` URL parameter preserves the selection across navigation and reload. A selection change cancels the previous request and hides its metrics while new data loads. Refresh reloads the assessment list and the selected overview. Evidence charts use the API's 7, 30, or 90 UTC day buckets. The selector uses short assessment IDs because the current API provides no assessment names or targets.
+
+## D5 Hostnames integration
+
+Overview and Hostnames share the actual assessment list and the `overviewAssessment` selection. Hostnames fetches accepted records by assessment ID and uses the API's scoped pagination, sorting, hostname search, exact source, decision, and observation-presence filters. Text filters are debounced. Filter and sort changes return the inventory to page one. Assessment changes clear the inventory view state and close the drawer.
+
+The detail drawer loads provenance and reported HTTP evidence from the hostname detail route. The two sections paginate independently. Both responses are checked against the selected assessment ID, scope ID, and pinned revision before rendering. The Hostnames page explains that rejected imports live in audit evidence.
+
+## D6 HTTP Observations integration
+
+HTTP Observations shares the local assessment selector with Overview and Hostnames. The table and drawer use scoped pages from the existing observations route. They show stored outcomes, HTTP statuses, and the API's allowlisted timing and TLS fields. Exact hostname and status filters are debounced. Assessment changes clear the table, filters, and detail selection.
+
+The daily chart uses `overview.daily_counts[].http_observations` for the UTC window selected in Overview. The outcome chart uses `overview.endpoint_outcomes`, which counts the latest reported outcome per hostname and scheme across the assessment. Neither chart uses table pagination or table filters. The observations page omits a status-family chart because the existing aggregate can undercount families with several distinct codes. It also omits a scheme distribution because the API has no assessment-wide count by scheme.
+
+The date filter converts the selected start day to inclusive UTC midnight and the selected through day to exclusive midnight on the next day. The API fills a single missing bound with a 366-day window. Chart and table requests each have their own loading, error, and retry states.
+
+## D7 Audit integration
+
+All four dashboard pages share the same assessment selector. Audit loads pages from `GET /api/assessments/{assessment_id}/audit` and validates the assessment ID, scope ID, and pinned revision before rendering. Event type, decision, exact reason code, and UTC date range are server filters. Timestamp sorting and pagination use the same query. The scope revision shown beside the filters is fixed to the assessment's binding.
+
+The audit drawer uses the selected row and its response context. A null decision is shown as `Unrecorded`. The API projects unknown stored kind and reason values as `unrecognized`, including empty stored values outside the allowlists. Target is shown as `Not recorded` in the drawer because the schema has no target field. The page exposes only retained, assessment-bound events. The Hostnames rejection link opens Audit with `hostname_import` and `denied` selected for the same assessment.
 
 ## Local launch
 

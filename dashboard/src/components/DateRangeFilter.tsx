@@ -7,10 +7,16 @@ export interface DateRange {
 
 export const emptyDateRange: DateRange = { from: "", to: "" }
 
-export function inDateRange(timestamp: string, range: DateRange) {
-  if (range.from && range.to && range.from > range.to) return true
-  const day = timestamp.slice(0, 10)
-  return (!range.from || day >= range.from) && (!range.to || day <= range.to)
+function utcDay(value: string, nextDay = false) {
+  if (!value) return undefined
+  const date = new Date(`${value}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return ""
+  if (nextDay) date.setUTCDate(date.getUTCDate() + 1)
+  return date.toISOString()
+}
+
+export function utcDateBounds(range: DateRange) {
+  return { from: utcDay(range.from), to: utcDay(range.to, true) }
 }
 
 export function DateRangeFilter({ value, onChange }: { value: DateRange; onChange: (value: DateRange) => void }) {

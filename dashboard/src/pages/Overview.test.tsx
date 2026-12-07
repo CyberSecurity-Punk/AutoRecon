@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { App } from "../App"
-import { assessmentPage, firstAssessment, overviewFixture, secondAssessment } from "../test/apiFixtures"
+import { assessmentPage, firstAssessment, hostnamePage, overviewFixture, secondAssessment } from "../test/apiFixtures"
 
 vi.mock("../charts/EvidenceChart", () => ({ EvidenceChart: () => <p>Mock evidence chart</p> }))
 
@@ -22,7 +22,8 @@ describe("live overview", () => {
     empty.daily_counts = []
     empty.recent_audit = []
     vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
-      url.includes(firstAssessment.assessment_id) ? overviewFixture() :
+      new URL(url).pathname.endsWith("/hostnames") ? hostnamePage(secondAssessment) :
+        url.includes(firstAssessment.assessment_id) ? overviewFixture() :
         url.includes(secondAssessment.assessment_id) ? empty : assessmentPage(),
     )))
     const user = mount()
@@ -43,7 +44,8 @@ describe("live overview", () => {
     expect(screen.getByText(/No accepted hostname findings/)).toBeVisible()
     expect(within(screen.getByRole("banner")).getByText("Revision 7")).toBeVisible()
     await user.click(screen.getByRole("link", { name: "Hostnames" }))
-    expect(screen.getByRole("combobox", { name: "Assessment" })).toHaveValue("sample-01")
+    expect(screen.getByRole("combobox", { name: "Assessment" })).toHaveValue(secondAssessment.assessment_id)
+    expect(await screen.findByRole("table", { name: "Hostname inventory" })).toBeVisible()
     await user.click(screen.getByRole("link", { name: "Overview" }))
     expect(await screen.findByText("No HTTP observations have been recorded.")).toBeVisible()
     expect(screen.getByRole("combobox", { name: "Assessment" })).toHaveValue(secondAssessment.assessment_id)

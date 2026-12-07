@@ -1,5 +1,6 @@
-import { Activity, CircleSlash2, ClipboardList, Globe2, Server } from "lucide-react"
+import { Activity, ArrowUpRight, CircleSlash2, ClipboardList, Globe2, Server } from "lucide-react"
 import { lazy, Suspense } from "react"
+import { Link, useLocation } from "react-router-dom"
 import { PreviewPanel } from "../components/PreviewPanel"
 import { ScopeRevisionBadge } from "../components/ScopeRevisionBadge"
 import { StatCard } from "../components/StatCard"
@@ -19,6 +20,7 @@ export function Overview({ data, days, onDaysChange }: {
   days: OverviewDays
   onDaysChange: (days: OverviewDays) => void
 }) {
+  const { search } = useLocation()
   const { assessment, scope, totals, http_response_counts: responses, endpoint_outcomes: outcomes } = data
   const responseTotal = Object.values(responses).reduce((sum, count) => sum + count, 0)
   return <div className="page-stack">
@@ -77,7 +79,8 @@ export function Overview({ data, days, onDaysChange }: {
         </div>
       </PreviewPanel>
     </div>
-    <PreviewPanel title="Recent audit activity" subtitle="Retained audit events for this assessment">
+    <PreviewPanel title="Recent audit activity" subtitle="Retained audit events for this assessment"
+      actions={<Link className="text-link" to={{ pathname: "/audit", search }}>View audit <ArrowUpRight size={14} aria-hidden /></Link>}>
       {data.recent_audit.length > 0 ? <ul className="activity-list">
         {data.recent_audit.map((event) => <li key={event.event_id}>
           <span className="activity-icon"><Activity size={16} aria-hidden /></span>

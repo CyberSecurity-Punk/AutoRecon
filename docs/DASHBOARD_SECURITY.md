@@ -20,7 +20,7 @@ The reader uses one existing local regular file selected at launch. It rejects e
 - Resolve the assessment first and preserve its exact pinned scope revision. Reject invalid identifiers and protect all subqueries, counts, and detail views against cross-assessment joins. Scope revision summaries are bounded by the pinned revision. Exclude unbound audit events and other assessments' decisions.
 - Treat the pinned revision shown in tables, detail panels, and exports as read-only context. Show absent audit targets and unavailable fields as missing. Audit filters operate on retained event categories and reasons rather than reconstructing rejected input.
 - Return typed and allowlisted fields. Omit operator IDs, raw scope and metadata blobs, paths, credentials, secret-bearing fields, raw URLs, resolver details, and raw rejected input. Allowlist audit kinds and reason codes. Treat labels, original hostnames, and metadata as untrusted and render them as text. Free-form titles and server strings are omitted from the initial API projection because persisted text can contain secrets. Parse content type to its media type and discard parameters.
-- Log only operational categories. Avoid request queries, raw validation errors, database paths, and evidence values in logs or error responses. Keep local exports user-initiated and protect spreadsheet cells against formula interpretation before implementing CSV export.
+- Log only operational categories. Avoid request queries, raw validation errors, database paths, and evidence values in logs or error responses.
 - Document that loopback protects against remote access and does not authenticate other users or processes on the workstation. The database and dashboard access are intended for a trusted local workstation.
 
 ## Verification and remaining limits
@@ -30,3 +30,11 @@ A disposable fixture created using the actual AutoRecon initializer was readable
 D3 fixture tests exercised the authorizer, rejected writes and attachment, missing files, incompatible schemas, WAL rejection, request guards, and cross-assessment isolation with a shared hostname. The tests also verified that an HTTP observation projects only approved metadata and that unknown audit text is suppressed. A loopback Uvicorn smoke test read health and overview and verified unchanged database bytes.
 
 Real assessment file compatibility and the combined frontend and API release checks remain open. The D3 service runs on a trusted local workstation. Loopback and browser guards do not authenticate other local processes.
+
+## CSV export boundary
+
+Exports start with a user action and use the existing loopback GET endpoints. The browser verifies each page's assessment ID, scope ID, and pinned revision, checks page totals and duplicate identifiers, and rechecks all pages in reverse order. This brackets the final collection read against the normal writer's append-only findings and observations and audit cleanup with non-reused event IDs. The API permits up to 100 records per page and 10,000 pages. Cancellation, paging-limit failures, and detected changes prevent a download. Each GET reads its own transaction, so an explicit snapshot contract is needed to guarantee consistency across out-of-band database edits or file replacement.
+
+The export uses explicit column allowlists. It includes scoped hostname fields and counts, recorded HTTP and TLS status and timing, and retained audit codes. It omits raw and optional HTTP text, origins, source labels, database paths, credentials, and redacted audit values. Missing values remain empty. Timestamps use UTC with the API's recorded precision.
+
+The browser produces UTF-8 CSV with a byte-order mark and quotes cells, doubling embedded quote characters. An apostrophe precedes formula-like text, including prefixes concealed by whitespace, control characters, or Unicode format characters. Leading tabs and line breaks also trigger protection. Numeric and boolean fields keep their recorded values.
