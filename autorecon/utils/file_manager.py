@@ -2,9 +2,40 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from stat import S_ISDIR
 from tempfile import TemporaryFile, mkdtemp
 
 from autorecon.core.exceptions import StorageError
+
+
+def resolve_local_path(path: Path) -> Path:
+    """Resolve a filesystem path and reject network and device namespaces."""
+    try:
+        path = path.expanduser()
+        if str(path).startswith(("\\\\", "//")):
+            raise StorageError("Expected a local filesystem path.")
+        resolved = path.resolve()
+        if str(resolved).startswith(("\\\\", "//")):
+            raise StorageError("Expected a local filesystem path.")
+        return resolved
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise StorageError("Could not resolve the requested local path.") from exc
+
+
+def validate_directory(path: Path) -> Path:
+    """Validate an existing directory or a directory that could be created later."""
+    directory = resolve_local_path(path)
+    for candidate in (directory, *directory.parents):
+        try:
+            mode = candidate.stat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise StorageError("Could not access the requested directory.") from exc
+        if not S_ISDIR(mode):
+            raise StorageError("Expected a directory path, but a path component is a file.")
+        return directory
+    raise StorageError("The requested directory has no accessible parent.")
 
 
 def resolve_child(root: Path, relative: Path) -> Path:

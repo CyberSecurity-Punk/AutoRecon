@@ -1,0 +1,36 @@
+# AutoRecon testing plan
+
+## Verified baseline
+
+The Phase 2 verification on Windows with Python 3.12.10 recorded 64 passing offline tests, successful Ruff lint and formatting checks, and a successful dependency check.
+
+| Test suite | Current coverage |
+|---|---|
+| `tests/test_cli.py` | Startup, help, version, command registration, exit codes, argument errors, redaction, configuration precedence, dry-run behavior, and mocked version checks. |
+| `tests/test_config.py` | Built-in and YAML defaults, selected files, environment and CLI overrides, validation, and error redaction. |
+| `tests/test_infrastructure.py` | Logging, shared exceptions, unique result directories, and confined paths. |
+| `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
+
+Run these checks with the project virtual environment active.
+
+```shell
+python -m pytest -v
+python -m ruff check .
+python -m ruff format --check autorecon tests
+python -m pip check
+```
+
+Linux verification and local version checks with installed external binaries remain pending.
+
+## Planned acceptance checks
+
+| Area | Acceptance evidence |
+|---|---|
+| Authorization and scope | Offline fixtures cover missing acknowledgement, expired or revoked approval, exclusion precedence, exact domain matching, explicit subdomain approval, IPv4 and IPv6 boundaries, and complete CIDR containment. |
+| DNS and redirects | Supplied fixtures cover missing or mixed address answers, changed destinations, excluded redirect destinations, and policy denials without network calls. |
+| Audit | Policy fixtures preserve safe reason codes and scope revision references. Redaction checks protect secret inputs. |
+| Interruption and storage | Temporary repositories distinguish completed from incomplete work. Reimporting the same evidence produces no additional observation, and distinct evidence survives restart. |
+| Reporting | HTML, Markdown, and JSON use the same snapshot and agree on totals and coverage. Exercise escaped untrusted text and completed zero findings versus unavailable evidence. |
+| Release | Verify clean installation and the supported platforms. Use offline fixtures and controlled, explicitly approved environments for any future integration verification. |
+
+See the [PRD](PRD.md) for product acceptance and [security](SECURITY.md) for scope requirements.

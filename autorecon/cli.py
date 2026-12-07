@@ -1,0 +1,88 @@
+"""Compose the AutoRecon command-line application."""
+
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from typer.core import TyperGroup
+
+from autorecon import __version__
+from autorecon.banner import show_startup
+from autorecon.commands import config, preflight, records
+from autorecon.commands._common import (
+    CLIOptions,
+    ConfigOption,
+    TimeoutOption,
+    command_errors,
+    command_settings,
+    validate_output_directory,
+)
+from autorecon.commands.tools import tools
+from autorecon.core.logger import configure_logging
+from autorecon.utils.file_manager import ensure_writable_directory, validate_directory
+
+app = typer.Typer(
+    help="AutoRecon command-line interface for local configuration and assessment preflight.",
+    add_completion=False,
+    pretty_exceptions_enable=False,
+)
+app.command("scan")(preflight.scan)
+app.command("subdomains")(preflight.subdomains)
+app.command("hosts")(preflight.hosts)
+app.command("ports")(preflight.ports)
+app.command("directories")(preflight.directories)
+app.command("tools")(tools)
+app.add_typer(config.app, name="config")
+app.command("history")(records.history)
+app.command("report")(records.report)
+
+
+@app.command()
+def version() -> None:
+    """Show the installed application version."""
+    typer.echo(f"AutoRecon {__version__}")
+
+
+def _version_option(value: bool) -> None:
+    if value:
+        version()
+        raise typer.Exit()
+
+
+@app.callback(invoke_without_command=True)
+def startup(
+    ctx: typer.Context,
+    config_file: ConfigOption = None,
+    timeout: TimeoutOption = None,
+    log_level: Annotated[
+        str | None, typer.Option("--log-level", help="Override the application log level.")
+    ] = None,
+    debug: Annotated[
+        bool, typer.Option("--debug", help="Show error categories and code locations.")
+    ] = False,
+    version_option: Annotated[
+        bool,
+        typer.Option(
+            "--version", is_eager=True, callback=_version_option, help="Show the version."
+        ),
+    ] = False,
+) -> None:
+    """Show the startup screen or hand off to the requested command."""
+    ctx.obj = CLIOptions(config=config_file, timeout=timeout, log_level=log_level, debug=debug)
+    if ctx.invoked_subcommand is not None:
+        return
+    with command_errors(ctx):
+        settings = command_settings(ctx)
+        validate_output_directory(settings.results_dir)
+        logs_dir = validate_directory(settings.logs_dir)
+        logger = configure_logging(logs_dir, settings.log_level)
+        ensure_writable_directory(settings.results_dir)
+        logger.debug("Application environment initialized.")
+        group = ctx.command
+        commands: list[tuple[str, str]] = []
+        if isinstance(group, TyperGroup):
+            for name in group.list_commands(ctx):
+                command = group.get_command(ctx, name)
+                if command is not None:
+                    commands.append((name, command.get_short_help_str(limit=72)))
+        show_startup(Console(), commands)

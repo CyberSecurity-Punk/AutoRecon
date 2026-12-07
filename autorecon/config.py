@@ -3,6 +3,7 @@
 import os
 from collections.abc import Mapping
 from pathlib import Path
+from stat import S_ISREG
 from typing import Annotated, Literal
 
 import yaml
@@ -16,7 +17,8 @@ from pydantic import (
 )
 
 from autorecon import __version__
-from autorecon.core.exceptions import ConfigurationError
+from autorecon.core.exceptions import ConfigurationError, StorageError
+from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_CONFIG = Path("config/default.yaml")
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -96,20 +98,29 @@ def load_settings(
         problems = ", ".join(invalid_fields)
         if any(error["type"] == "extra_forbidden" for error in exc.errors()):
             problems = ", ".join(filter(None, (problems, "unknown setting")))
-        raise ConfigurationError(f"Invalid configuration ({problems}).") from None
+        raise ConfigurationError(
+            f"Invalid configuration ({problems}). Check the YAML, environment, or CLI options."
+        ) from None
     if settings.per_host_concurrency > settings.max_workers:
         raise ConfigurationError("per_host_concurrency cannot exceed max_workers.")
     return settings
 
 
 def _read_yaml(path: Path, *, required: bool) -> dict[str, object]:
+    if path.suffix.lower() not in {".yaml", ".yml"}:
+        raise ConfigurationError("Choose a local .yaml or .yml configuration file.")
     try:
-        content = path.expanduser().read_text(encoding="utf-8")
+        path = resolve_local_path(path)
+        if not S_ISREG(path.stat().st_mode):
+            raise ConfigurationError("The configuration path must point to a regular file.")
+        content = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         if not required:
             return {}
         raise ConfigurationError("The requested configuration file was not found.") from None
-    except (OSError, RuntimeError, UnicodeError, ValueError):
+    except StorageError:
+        raise ConfigurationError("Choose a readable local configuration file.") from None
+    except (OSError, UnicodeError, ValueError):
         raise ConfigurationError("The configuration file could not be read.") from None
     try:
         values = yaml.safe_load(content)

@@ -1,9 +1,13 @@
 # AutoRecon project status
 
-Phase 1 is implemented and verified on Windows with Python 3.12.10. The repo uses an editable installation into `.venv` and defines dependency ranges in `pyproject.toml`.
+Phase 2 is implemented and verified on Windows with Python 3.12.10. The repo uses an editable installation into `.venv` and defines dependency ranges in `pyproject.toml`. Phase 1 was published on `main` as commit `417f4ee`.
 
-The entry points `autorecon` and `python -m autorecon` validate configuration, initialize console and file logging, prepare the results directory, and show a local executable version table. CLI settings take precedence over environment settings and YAML. Built-in defaults allow an installed copy to start without a checkout.
+Both entry points use the same Typer application. The root command shows a Rich startup screen and prepares local directories. The `tools` command uses the existing version checker. The `config` group uses the existing YAML loader and Pydantic settings. CLI settings take precedence over environment settings and YAML, and custom free-text and path settings are redacted in the configuration table.
 
-Ruff lint and formatting checks passed. Pytest passed all 23 offline tests, and `pip check` found no dependency conflicts. Subfinder, ProjectDiscovery HTTPX, and Nmap were missing on this machine. Their success, missing, and failure paths were covered with mocked subprocess tests.
+The assessment commands perform offline argument validation. `scan --dry-run` returns success after preflight. Scan execution, history, and report generation return exit code 3 for unavailable operations. The package version remains `0.1.0`.
 
-The workspace contained no Phase 0 documentation at initialization. The package structure and Phase 1 requirements were taken from the attached brief. Architecture reconciliation, Linux verification, and checks with the actual binaries remain pending.
+All 64 offline tests passed, with zero failures. Ruff lint and formatting checks and `pip check` passed. Subfinder, ProjectDiscovery HTTPX, and Nmap were missing on this machine. Version-check success and failure paths are covered with mocks.
+
+Recovered the nine Phase 0 documents from the original briefs and the Phase 1 and Phase 2 workspace. The [roadmap](docs/DEVELOPMENT_ROADMAP.md) preserves phases 0 through 11. The [security requirements](docs/SECURITY.md) record the remaining authorization, DNS, redirect, and audit decisions. Phase 3 implementation has not started.
+
+Linux verification and checks with installed external binaries remain pending.
