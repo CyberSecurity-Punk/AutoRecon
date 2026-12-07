@@ -1,0 +1,10 @@
+app_name: AutoRecon
+app_version: "0.1.0"
+log_level: INFO
+default_timeout: 10
+max_workers: 4
+per_host_concurrency: 1
+requests_per_second: 2
+results_dir: results
+logs_dir: logs
+wordlist_path: wordlists/directories.txt
