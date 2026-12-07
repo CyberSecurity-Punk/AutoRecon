@@ -11,14 +11,20 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 Address = IPv4Address | IPv6Address
 Network = IPv4Network | IPv6Network
+DNSFailure = Literal["dns_failed", "dns_timeout"]
 Reason = Literal[
     "allowed",
     "invalid_target",
     "outside_scope",
     "expired_approval",
     "missing_answers",
+    "dns_failed",
+    "dns_timeout",
     "invalid_answer",
     "unapproved_address",
+    "invalid_destination",
+    "unapproved_destination",
+    "unverifiable_peer",
     "peer_mismatch",
     "invalid_redirect",
     "cross_origin_redirect",
@@ -46,6 +52,8 @@ def canonical_domain(value: str) -> str:
 
 
 def _address(value: str) -> Address:
+    if not isinstance(value, str):
+        raise ValueError("An IP address must be supplied as text.")
     address = ip_address(value)
     if isinstance(address, IPv6Address) and (address.scope_id or address.ipv4_mapped is not None):
         raise ValueError("Ambiguous IPv6 address.")
@@ -210,11 +218,20 @@ class ScopePolicy:
             return Decision("allowed" if allowed and not excluded else "outside_scope")
         return Decision("allowed" if self._network_allowed(network) else "outside_scope")
 
-    def dns(self, host: str, answers: Sequence[str]) -> Decision:
-        result = self._domain_answers(host, answers)
+    def dns(
+        self, host: str, answers: Sequence[str], *, failure: DNSFailure | None = None
+    ) -> Decision:
+        result = self._domain_answers(host, answers, failure=failure)
         return result if isinstance(result, Decision) else Decision("allowed")
 
-    def peer(self, host: str, answers: Sequence[str], observed_ip: str) -> Decision:
+    def peer(
+        self,
+        host: str,
+        answers: Sequence[str],
+        observed_ip: str | None,
+        *,
+        expected_ip: str | None = None,
+    ) -> Decision:
         try:
             literal = _address(host)
         except ValueError:
@@ -226,10 +243,20 @@ class ScopePolicy:
             result = frozenset({literal})
         if isinstance(result, Decision):
             return result
+        if expected_ip is not None:
+            try:
+                expected = _address(expected_ip)
+            except ValueError:
+                return Decision("invalid_destination")
+            if expected not in result:
+                return Decision("unapproved_destination")
+            result = frozenset({expected})
+        if observed_ip is None:
+            return Decision("unverifiable_peer")
         try:
             matches = _address(observed_ip) in result
         except ValueError:
-            matches = False
+            return Decision("unverifiable_peer")
         return Decision("allowed" if matches else "peer_mismatch")
 
     def redirect(self, source: str, location: str, answers: Sequence[str]) -> Decision:
@@ -271,13 +298,21 @@ class ScopePolicy:
             return Decision("unapproved_origin")
         return self.target(origin.host)
 
-    def _domain_answers(self, host: str, answers: Sequence[str]) -> frozenset[Address] | Decision:
+    def _domain_answers(
+        self, host: str, answers: Sequence[str], *, failure: DNSFailure | None = None
+    ) -> frozenset[Address] | Decision:
         try:
             name = canonical_domain(host)
         except ValueError:
             return Decision("invalid_target")
         decision = self.target(name)
-        return self._answers(answers) if decision.allowed else decision
+        if not decision.allowed:
+            return decision
+        if failure is not None:
+            if answers or failure not in ("dns_failed", "dns_timeout"):
+                return Decision("invalid_answer")
+            return Decision(failure)
+        return self._answers(answers)
 
     def _answers(self, answers: Sequence[str]) -> frozenset[Address] | Decision:
         if not answers:

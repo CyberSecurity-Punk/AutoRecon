@@ -14,6 +14,8 @@ flowchart TD
     Startup --> Paths["Local directory utilities"]
     Commands --> Preflight["Offline syntax and path validation"]
     Preflight --> Paths
+    Commands --> HostnameImport["Local hostname file import"]
+    HostnameImport --> ScopeReview["Pinned scope review and SQLite evidence"]
     Commands --> Tools["Local executable version checks"]
     Commands --> Errors["Exit code and diagnostic presentation"]
 ```
@@ -34,4 +36,8 @@ flowchart TD
     Archive --> Policy
 ```
 
-The review has no live resolver or network transport. Evidence can come from offline fixtures. A future transport would need to enforce the approved destination immediately before contact and verify the observed peer. The original design also reserves resource limits, execution state, and cancellation for later phases. See [module responsibilities](MODULES.md), [security](SECURITY.md), and the [persistence design](DATABASE.md).
+Evidence comes from the caller or an offline fixture. The review can compare a supplied peer with a caller-selected address from the same scoped answer set, and records the outcome before it returns. The review has no live resolver or network transport. It provides no proxy, pooling, redirect following, or connection-time verification. The original design also reserves resource limits, execution state, and cancellation for later phases. See [module responsibilities](MODULES.md), [security](SECURITY.md), and the [persistence design](DATABASE.md).
+
+## Hostname evidence import
+
+The CLI reads bounded records from a local UTF-8 file. The scope store loads the assessment's immutable revision, evaluates each normalized hostname, and commits accepted observations with audit decisions in one transaction. Dry-run preflight reads the existing scope database in read-only mode. The local tool checker stays separate from import.

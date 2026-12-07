@@ -8,7 +8,7 @@ The original roadmap consists of 12 phases numbered 0 through 11. Phase names pr
 | 1 | Environment and project setup | Implemented. Published as commit `417f4ee`. |
 | 2 | CLI and configuration | Implemented in the workspace and tested on Windows. |
 | 3 | Target validation and authorization | Offline scope revisions, evidence review, and audit implemented. Live DNS and transport enforcement remain pending. |
-| 4 | Subdomain enumeration | Planned. A command placeholder and local tool version check exist. |
+| 4 | Subdomain enumeration | Partial. Scope-checked import of supplied hostname records is implemented. Automated discovery is unavailable. |
 | 5 | Live host detection | Planned. A command placeholder and local tool version check exist. |
 | 6 | Port scanning | Planned. A command placeholder and local tool version check exist. |
 | 7 | Directory discovery | Planned. A command placeholder validates an HTTP or HTTPS URL locally. |

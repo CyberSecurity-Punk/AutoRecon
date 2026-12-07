@@ -4,7 +4,7 @@
 
 The Phase 2 verification on Windows with Python 3.12.10 recorded 64 passing offline tests, successful Ruff lint and formatting checks, and a successful dependency check.
 
-The Phase 3 verification on the same environment recorded 100 passing offline tests, including 36 scope and audit cases.
+Phase 3 verification on the same environment recorded 113 passing offline tests, including 49 scope and audit cases. After adding local hostname import, 119 offline tests passed. A smoke test with the installed CLI verified a read-only dry run and an import with one acceptance, one rejection, and one duplicate.
 
 | Test suite | Current coverage |
 |---|---|
@@ -13,6 +13,7 @@ The Phase 3 verification on the same environment recorded 100 passing offline te
 | `tests/test_infrastructure.py` | Logging, shared exceptions, unique result directories, and confined paths. |
 | `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
 | `tests/test_scope_review.py` | Scope approval, immutable revisions, reassessment, expiry, domain and network boundaries, offline DNS and peer evidence, redirects, audit redaction, and retention rollback. |
+| `tests/test_hostname_import.py` | Scope and base-domain matching, lookalikes, pinned revisions, duplicate provenance, expiry and write-error rollback, file limits, and a read-only CLI dry run. |
 
 Run these checks with the project virtual environment active.
 
@@ -28,6 +29,8 @@ Linux verification and local version checks with installed external binaries rem
 ## Offline scope review checks
 
 Use synthetic A and AAAA answers and observed-peer values to exercise the policy without network calls. Required cases include acknowledgement and operator ownership, revision pinning, expiry, exclusion precedence, mixed DNS answers, an unexpected peer, redirect scheme and origin rejection, omission of raw sensitive inputs from audit events, and explicit retention cleanup.
+
+The latest cases exercise reported DNS failure and timeout, conflicting answer evidence, exact selected-address matching for IPv4 and IPv6, an observed address that differs from the selected one, missing or malformed peer evidence, and rollback when a peer decision cannot be audited.
 
 These fixtures exercise evidence decisions. They cannot establish connection-time enforcement or prove prevention of DNS rebinding on a live transport.
 

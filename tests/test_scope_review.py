@@ -2,6 +2,7 @@ import sqlite3
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -9,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from autorecon.core.exceptions import AuthorizationError, StorageError
-from autorecon.core.scope import DomainRule, ScopePolicy, ScopeRules
+from autorecon.core.scope import DNSFailure, DomainRule, ScopePolicy, ScopeRules
 from autorecon.storage.scope_review import RevisionReason, ScopeReview
 
 NOW = datetime(2026, 12, 7, 10, tzinfo=UTC)
@@ -179,6 +180,94 @@ def test_dns_and_peer_evidence_are_checked_and_audited(
         True,
         False,
     ]
+
+
+@pytest.mark.parametrize("failure", ["dns_failed", "dns_timeout"])
+def test_reported_dns_failure_is_distinct_from_empty_answers(
+    tmp_path: Path, rules: ScopeRules, failure: DNSFailure
+) -> None:
+    review = ScopeReview(tmp_path / "audit.sqlite3", clock=lambda: NOW)
+    operator = uuid4()
+    scope = review.approve(operator, rules, acknowledged=True, expires_at=EXPIRY)
+    assessment = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+
+    assert review.review_dns(assessment, "example.com", ()).reason == "missing_answers"
+    assert review.review_dns(assessment, "example.com", (), failure=failure).reason == failure
+    event = review.audit_events()[-1]
+    assert (event.kind, event.allowed, event.reason) == ("dns", False, failure)
+    assert event.assessment_id == str(assessment) and event.revision == 1
+
+
+def test_dns_failure_rejects_conflicting_answers_and_untrusted_status(
+    tmp_path: Path, rules: ScopeRules
+) -> None:
+    review = ScopeReview(tmp_path / "audit.sqlite3", clock=lambda: NOW)
+    operator = uuid4()
+    scope = review.approve(operator, rules, acknowledged=True, expires_at=EXPIRY)
+    assessment = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+
+    assert (
+        review.review_dns(assessment, "example.com", ("192.0.2.10",), failure="dns_timeout").reason
+        == "invalid_answer"
+    )
+    untrusted = cast(DNSFailure, "resolver diagnostic with token=redaction-example")
+    assert (
+        review.review_dns(assessment, "example.com", (), failure=untrusted).reason
+        == "invalid_answer"
+    )
+    assert "redaction-example" not in str(review.audit_events())
+
+
+@pytest.mark.parametrize(
+    ("expected", "observed", "reason"),
+    [
+        ("192.0.2.10", "192.0.2.10", "allowed"),
+        ("2001:db8::5", "2001:db8:0:0:0:0:0:5", "allowed"),
+        ("192.0.2.10", "2001:db8::5", "peer_mismatch"),
+        ("192.0.2.10", "192.0.2.11", "peer_mismatch"),
+        ("192.0.2.10", None, "unverifiable_peer"),
+        ("192.0.2.10", "::ffff:192.0.2.10", "unverifiable_peer"),
+        ("192.0.2.10", "redaction-example", "unverifiable_peer"),
+        ("192.0.2.11", "192.0.2.11", "unapproved_destination"),
+        ("0xc000020a", "192.0.2.10", "invalid_destination"),
+    ],
+)
+def test_offline_peer_review_can_require_the_selected_address(
+    tmp_path: Path, rules: ScopeRules, expected: str, observed: str | None, reason: str
+) -> None:
+    review = ScopeReview(tmp_path / "audit.sqlite3", clock=lambda: NOW)
+    operator = uuid4()
+    scope = review.approve(operator, rules, acknowledged=True, expires_at=EXPIRY)
+    assessment = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+
+    decision = review.review_peer(
+        assessment, "example.com", ("192.0.2.10", "2001:db8::5"), observed, expected_ip=expected
+    )
+    assert decision.reason == reason
+    event = review.audit_events()[-1]
+    assert (event.kind, event.allowed, event.reason) == ("peer", reason == "allowed", reason)
+    assert "192.0.2." not in str(event) and "redaction-example" not in str(event)
+
+
+def test_peer_decision_is_not_returned_if_audit_write_fails(
+    tmp_path: Path, rules: ScopeRules
+) -> None:
+    path = tmp_path / "audit.sqlite3"
+    review = ScopeReview(path, clock=lambda: NOW)
+    operator = uuid4()
+    scope = review.approve(operator, rules, acknowledged=True, expires_at=EXPIRY)
+    assessment = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """CREATE TRIGGER forbid_peer_event BEFORE INSERT ON audit_events
+            WHEN NEW.kind = 'peer' BEGIN SELECT RAISE(ABORT, 'test'); END"""
+        )
+
+    with pytest.raises(StorageError):
+        review.review_peer(
+            assessment, "example.com", ("192.0.2.10",), "192.0.2.10", expected_ip="192.0.2.10"
+        )
+    assert [event.kind for event in review.audit_events()] == ["authorization", "authorization"]
 
 
 @pytest.mark.parametrize(

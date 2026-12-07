@@ -17,6 +17,7 @@ from autorecon.commands._common import (
     command_settings,
     validate_output_directory,
 )
+from autorecon.commands.subdomains import subdomains
 from autorecon.commands.tools import tools
 from autorecon.core.logger import configure_logging
 from autorecon.utils.file_manager import ensure_writable_directory, validate_directory
@@ -27,7 +28,7 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 app.command("scan")(preflight.scan)
-app.command("subdomains")(preflight.subdomains)
+app.command("subdomains")(subdomains)
 app.command("hosts")(preflight.hosts)
 app.command("ports")(preflight.ports)
 app.command("directories")(preflight.directories)

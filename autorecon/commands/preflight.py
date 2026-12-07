@@ -21,9 +21,8 @@ from autorecon.core.exceptions import TargetValidationError
 from autorecon.core.scope import canonical_domain
 
 Target = Annotated[str, typer.Option("--target", help="Target to validate locally.")]
-TargetKind = Literal["domain", "host", "address range", "web URL"]
+TargetKind = Literal["host", "address range", "web URL"]
 _TARGET_HINTS = {
-    "domain": "a domain name",
     "host": "a hostname or IP address",
     "address range": "a hostname, IP address, or CIDR",
     "web URL": "an absolute HTTP or HTTPS URL without credentials",
@@ -58,11 +57,6 @@ def scan(
         )
 
 
-def subdomains(ctx: typer.Context, target: Target) -> None:
-    """Validate a domain argument for subdomain enumeration."""
-    _preview(ctx, target, "domain", "Subdomain enumeration")
-
-
 def hosts(ctx: typer.Context, target: Target) -> None:
     """Validate a hostname or IP address for live-host detection."""
     _preview(ctx, target, "host", "Live-host detection")
@@ -90,8 +84,6 @@ def _validate_target(target: str, kind: TargetKind) -> None:
     if not value or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
         raise TargetValidationError("--target requires a non-empty value without whitespace.")
     match kind:
-        case "domain":
-            valid = _is_hostname(value)
         case "host":
             valid = _is_host(value)
         case "address range":

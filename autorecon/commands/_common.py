@@ -17,6 +17,7 @@ from autorecon.core.exceptions import (
     AutoReconError,
     ConfigurationError,
     ExternalToolError,
+    ScopeViolationError,
     StorageError,
     TargetValidationError,
 )
@@ -52,6 +53,7 @@ def command_settings(
     timeout: float | None = None,
     workers: int | None = None,
     output: str | None = None,
+    hostname_max_accepted: int | None = None,
 ) -> Settings:
     """Load settings once, giving command options precedence over root options."""
     options = ctx.ensure_object(CLIOptions)
@@ -63,6 +65,7 @@ def command_settings(
         "default_timeout": options.timeout if timeout is None else timeout,
         "max_workers": workers,
         "results_dir": output,
+        "hostname_max_accepted": hostname_max_accepted,
     }
     return load_settings(
         Path(selected_config) if selected_config is not None else None,
@@ -94,6 +97,8 @@ def command_errors(ctx: typer.Context) -> Iterator[None]:
     except Exception as exc:
         if isinstance(exc, (ConfigurationError, TargetValidationError)):
             message, code = str(exc), 2
+        elif isinstance(exc, ScopeViolationError):
+            message, code = "The target is outside the approved assessment scope.", 1
         elif isinstance(exc, AuthorizationError):
             message, code = "Authorization or scope validation failed.", 1
         elif isinstance(exc, ExternalToolError):

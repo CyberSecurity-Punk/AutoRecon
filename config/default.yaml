@@ -5,6 +5,7 @@ default_timeout: 10
 max_workers: 4
 per_host_concurrency: 1
 requests_per_second: 2
+hostname_max_accepted: 1000
 results_dir: results
 logs_dir: logs
 wordlist_path: wordlists/directories.txt

@@ -8,6 +8,8 @@ The assessment commands perform offline argument validation. `scan --dry-run` re
 
 All 64 offline tests passed, with zero failures. Ruff lint and formatting checks and `pip check` passed. Subfinder, ProjectDiscovery HTTPX, and Nmap were missing on this machine. Version-check success and failure paths are covered with mocks.
 
-Recovered the nine Phase 0 documents and preserved phases 0 through 11 in the [roadmap](docs/DEVELOPMENT_ROADMAP.md). Phase 3 now has an offline scope review library with SQLite approval revisions, pinned assessments, DNS and peer evidence checks, redirect review, and explicit audit cleanup. All 100 offline tests passed. The [security requirements](docs/SECURITY.md) record the transport limitations and the remaining revocation decision.
+Recovered the nine Phase 0 documents and preserved phases 0 through 11 in the [roadmap](docs/DEVELOPMENT_ROADMAP.md). Phase 3 has an offline scope review library with SQLite approval revisions, pinned assessments, DNS and peer evidence checks, redirect review, and explicit audit cleanup. The latest verification passed 113 offline tests. DNS failure and timeout have distinct audit codes, and offline peer review can require an exact selected address. Live DNS, network transport, proxy support, and connection reuse remain unsupported. The [security requirements](docs/SECURITY.md) record these limits and the remaining revocation decision.
 
 Linux verification and checks with installed external binaries remain pending.
+
+The hostname evidence import accepts a local UTF-8 file for an existing assessment. It checks every hostname against the pinned revision and the requested base, then commits accepted records and redacted audit decisions together. All 119 offline tests passed, and the installed CLI passed dry-run and import smoke tests. The Subfinder version check remains separate and automated discovery is unavailable.

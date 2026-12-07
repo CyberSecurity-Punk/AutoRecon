@@ -12,6 +12,17 @@ Phase 3 uses a local SQLite store for offline scope review. The wider assessment
 
 Approval and revision writes are transactional with their audit events. Retention defaults to 90 days. Explicit cleanup deletes only older audit events, returns the affected count, and writes its audit entry in the deletion transaction. It preserves scope revisions and assessment bindings.
 
+DNS failure, timeout, missing answers, invalid evidence, and an address outside scope have distinct audit reason codes. Peer events distinguish invalid or unapproved destination evidence, a mismatch, and an unverifiable peer. Raw A/AAAA values, selected addresses, observed peer addresses, URLs, and resolver diagnostics are excluded from these events. The event schema is unchanged. If the write fails, the review reports a storage error instead of returning a decision.
+
+## Imported hostname evidence
+
+| Table | Stored data |
+|---|---|
+| `hostname_findings` | Assessment UUID and normalized hostname form the key. First-seen time is preserved. The assessment provides the pinned scope ID and revision. |
+| `hostname_observations` | Assessment, normalized hostname, source label, and original valid hostname form the key. The observation records UTC time and references a finding. |
+
+The two tables are added to existing databases when opened for writes. Repeated observations from the same source with the same original spelling leave the existing row intact. Distinct source labels or valid variants preserve provenance. Each processed record has an audit event. Rejected values have reason codes only. Findings, observations, and row decisions commit together, or roll back together.
+
 ## Proposed general assessment tables and relationships
 
 | Table | Primary key and relationships | Important fields and indexes |

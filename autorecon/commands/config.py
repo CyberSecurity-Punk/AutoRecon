@@ -22,7 +22,14 @@ app = typer.Typer(
     help="Inspect effective configuration or validate a YAML file.", no_args_is_help=True
 )
 _PUBLIC_FIELDS = frozenset(
-    {"log_level", "default_timeout", "max_workers", "per_host_concurrency", "requests_per_second"}
+    {
+        "log_level",
+        "default_timeout",
+        "max_workers",
+        "per_host_concurrency",
+        "requests_per_second",
+        "hostname_max_accepted",
+    }
 )
 
 

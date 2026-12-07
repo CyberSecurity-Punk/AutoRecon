@@ -23,7 +23,13 @@
 - [x] Record the authorization, DNS evidence, redirect, and audit design decisions.
 - [x] Store immutable operator-approved revisions and bind assessments to a revision.
 - [x] Review target, DNS, peer, and redirect evidence offline and verify audit retention.
+- [x] Distinguish offline DNS failure and timeout from empty evidence. Check selected addresses against peer observations and verify audit-write failure.
 - [ ] Establish live connection-time enforcement and verify it independently of the offline evidence checks.
+
+## Phase 4
+
+- [x] Add scoped local hostname import with provenance, deduplication, transactional audit, and offline CLI checks.
+- [ ] Automated passive discovery remains pending.
 
 ## Pending
 

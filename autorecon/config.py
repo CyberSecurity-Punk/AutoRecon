@@ -18,6 +18,7 @@ from pydantic import (
 
 from autorecon import __version__
 from autorecon.core.exceptions import ConfigurationError, StorageError
+from autorecon.models.hostnames import DEFAULT_MAX_ACCEPTED, MAX_HOSTNAME_ROWS
 from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_CONFIG = Path("config/default.yaml")
@@ -37,6 +38,7 @@ class Settings(BaseModel):
     max_workers: int = Field(default=4, gt=0)
     per_host_concurrency: int = Field(default=1, gt=0)
     requests_per_second: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    hostname_max_accepted: int = Field(default=DEFAULT_MAX_ACCEPTED, ge=1, le=MAX_HOSTNAME_ROWS)
     results_dir: Path = Path("results")
     logs_dir: Path = Path("logs")
     wordlist_path: Path = Path("wordlists/directories.txt")
@@ -46,6 +48,7 @@ class Settings(BaseModel):
         "max_workers",
         "per_host_concurrency",
         "requests_per_second",
+        "hostname_max_accepted",
         mode="before",
     )
     @classmethod

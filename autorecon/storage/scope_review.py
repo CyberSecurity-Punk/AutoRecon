@@ -9,8 +9,21 @@ from enum import StrEnum
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from autorecon.core.exceptions import AuthorizationError, StorageError
-from autorecon.core.scope import Decision, ScopePolicy, ScopeRules
+from autorecon.core.exceptions import (
+    AuthorizationError,
+    ConfigurationError,
+    ScopeViolationError,
+    StorageError,
+    TargetValidationError,
+)
+from autorecon.core.scope import Decision, DNSFailure, ScopePolicy, ScopeRules, canonical_domain
+from autorecon.models.hostnames import (
+    DEFAULT_MAX_ACCEPTED,
+    MAX_HOSTNAME_ROWS,
+    HostnameImportSummary,
+    HostnameObservation,
+    validate_source_label,
+)
 from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_RETENTION_DAYS = 90
@@ -49,6 +62,22 @@ CREATE TABLE IF NOT EXISTS audit_events (
     FOREIGN KEY (assessment_id) REFERENCES scope_assessments (assessment_id)
 );
 CREATE INDEX IF NOT EXISTS audit_events_occurred_at ON audit_events (occurred_at);
+CREATE TABLE IF NOT EXISTS hostname_findings (
+    assessment_id TEXT NOT NULL,
+    hostname TEXT NOT NULL,
+    first_seen_at TEXT NOT NULL,
+    PRIMARY KEY (assessment_id, hostname),
+    FOREIGN KEY (assessment_id) REFERENCES scope_assessments (assessment_id)
+);
+CREATE TABLE IF NOT EXISTS hostname_observations (
+    assessment_id TEXT NOT NULL,
+    hostname TEXT NOT NULL,
+    source TEXT NOT NULL,
+    original_hostname TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY (assessment_id, hostname, source, original_hostname),
+    FOREIGN KEY (assessment_id, hostname) REFERENCES hostname_findings (assessment_id, hostname)
+);
 """
 
 
@@ -105,14 +134,17 @@ class ScopeReview:
         *,
         retention_days: int = DEFAULT_RETENTION_DAYS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        read_only: bool = False,
     ) -> None:
         if type(retention_days) is not int or retention_days <= 0:
             raise ValueError("Audit retention must be a positive integer number of days.")
         self._path = resolve_local_path(path)
         self._retention = timedelta(days=retention_days)
         self._clock = clock
-        with self._connection() as connection:
-            connection.executescript(_SCHEMA)
+        self._read_only = read_only
+        if not read_only:
+            with self._connection() as connection:
+                connection.executescript(_SCHEMA)
 
     def approve(
         self, operator_id: UUID, rules: ScopeRules, *, acknowledged: bool, expires_at: datetime
@@ -208,14 +240,33 @@ class ScopeReview:
     def review_target(self, assessment_id: UUID, target: str) -> Decision:
         return self._review(assessment_id, "target", lambda policy: policy.target(target))
 
-    def review_dns(self, assessment_id: UUID, host: str, answers: Sequence[str]) -> Decision:
-        return self._review(assessment_id, "dns", lambda policy: policy.dns(host, answers))
+    def review_dns(
+        self,
+        assessment_id: UUID,
+        host: str,
+        answers: Sequence[str],
+        *,
+        failure: DNSFailure | None = None,
+    ) -> Decision:
+        """Review supplied address evidence or a redacted lookup failure category."""
+        return self._review(
+            assessment_id, "dns", lambda policy: policy.dns(host, answers, failure=failure)
+        )
 
     def review_peer(
-        self, assessment_id: UUID, host: str, answers: Sequence[str], observed_ip: str
+        self,
+        assessment_id: UUID,
+        host: str,
+        answers: Sequence[str],
+        observed_ip: str | None,
+        *,
+        expected_ip: str | None = None,
     ) -> Decision:
+        """Review a peer observation and an optional selected address from the evidence."""
         return self._review(
-            assessment_id, "peer", lambda policy: policy.peer(host, answers, observed_ip)
+            assessment_id,
+            "peer",
+            lambda policy: policy.peer(host, answers, observed_ip, expected_ip=expected_ip),
         )
 
     def review_redirect(
@@ -224,6 +275,153 @@ class ScopeReview:
         return self._review(
             assessment_id, "redirect", lambda policy: policy.redirect(source, location, answers)
         )
+
+    def validate_hostname_parent(self, assessment_id: UUID, parent: str) -> None:
+        """Check an import's base domain and assessment without writing an audit event."""
+        with self._connection() as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            self._hostname_policy(revision, parent, _utc(self._clock()))
+
+    def import_hostnames(
+        self,
+        assessment_id: UUID,
+        parent: str,
+        hostnames: Sequence[str],
+        *,
+        source: str,
+        max_accepted: int = DEFAULT_MAX_ACCEPTED,
+    ) -> HostnameImportSummary:
+        """Persist scoped hostname evidence and its audit in a single transaction."""
+        validate_source_label(source)
+        if isinstance(hostnames, (str, bytes)):
+            raise ConfigurationError("Supply a sequence of hostname records.")
+        if len(hostnames) > MAX_HOSTNAME_ROWS:
+            raise ConfigurationError(f"Hostname input exceeds {MAX_HOSTNAME_ROWS} records.")
+        if type(max_accepted) is not int or not 1 <= max_accepted <= MAX_HOSTNAME_ROWS:
+            raise ConfigurationError(f"Maximum accepted must be between 1 and {MAX_HOSTNAME_ROWS}.")
+        accepted = rejected = duplicates = 0
+        with self._connection(write=True) as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            now = _utc(self._clock())
+            parent, policy = self._hostname_policy(revision, parent, now)
+            for original in hostnames:
+                hostname, reason = self._hostname_decision(parent, original, policy)
+                if hostname is not None:
+                    reason = self._save_hostname(
+                        connection,
+                        assessment_id,
+                        hostname,
+                        original,
+                        source,
+                        now,
+                        allow_new=accepted < max_accepted,
+                    )
+                accepted += reason == "accepted"
+                duplicates += reason == "duplicate"
+                rejected += reason not in {"accepted", "duplicate"}
+                self._event(
+                    connection,
+                    now,
+                    "hostname_import",
+                    reason,
+                    revision,
+                    assessment_id=assessment_id,
+                    allowed=reason in {"accepted", "duplicate"},
+                )
+            if not revision.approved_at <= _utc(self._clock()) < revision.expires_at:
+                raise AuthorizationError("The assessment approval expired during import.")
+        return HostnameImportSummary(
+            accepted + rejected + duplicates, accepted, rejected, duplicates
+        )
+
+    def hostname_observations(self, assessment_id: UUID) -> tuple[HostnameObservation, ...]:
+        """Read previously accepted evidence with its original scope revision."""
+        with self._connection() as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            rows = connection.execute(
+                """SELECT f.hostname, f.first_seen_at, o.original_hostname, o.source, o.observed_at
+                FROM hostname_findings f JOIN hostname_observations o
+                USING (assessment_id, hostname)
+                WHERE f.assessment_id = ? ORDER BY f.hostname, o.source, o.original_hostname""",
+                (str(assessment_id),),
+            )
+            return tuple(
+                HostnameObservation(
+                    assessment_id,
+                    revision.scope_id,
+                    revision.revision,
+                    row["hostname"],
+                    row["original_hostname"],
+                    row["source"],
+                    datetime.fromisoformat(row["first_seen_at"]),
+                    datetime.fromisoformat(row["observed_at"]),
+                )
+                for row in rows
+            )
+
+    @staticmethod
+    def _hostname_policy(
+        revision: ScopeRevision, parent: str, now: datetime
+    ) -> tuple[str, ScopePolicy]:
+        if not revision.acknowledged or not revision.approved_at <= now < revision.expires_at:
+            raise AuthorizationError("An active, acknowledged scope revision is required.")
+        try:
+            normalized = canonical_domain(parent)
+        except ValueError:
+            raise TargetValidationError("Supply a valid base domain.") from None
+        policy = ScopePolicy(revision.rules)
+        if not policy.target(normalized).allowed:
+            raise ScopeViolationError("The base domain is outside approved scope.")
+        return normalized, policy
+
+    @staticmethod
+    def _hostname_decision(
+        parent: str, original: str, policy: ScopePolicy
+    ) -> tuple[str | None, str]:
+        if (
+            not isinstance(original, str)
+            or len(original.removesuffix(".")) > 253
+            or any(char.isspace() or not char.isprintable() for char in original)
+        ):
+            return None, "invalid_hostname"
+        try:
+            hostname = canonical_domain(original)
+        except ValueError:
+            return None, "invalid_hostname"
+        decision = policy.target(hostname)
+        if not decision.allowed:
+            return None, decision.reason
+        if not hostname.endswith(f".{parent}"):
+            return None, "outside_parent_domain"
+        return hostname, "allowed"
+
+    @staticmethod
+    def _save_hostname(
+        connection: sqlite3.Connection,
+        assessment_id: UUID,
+        hostname: str,
+        original: str,
+        source: str,
+        now: datetime,
+        *,
+        allow_new: bool,
+    ) -> str:
+        key = (str(assessment_id), hostname)
+        seen = connection.execute(
+            "SELECT 1 FROM hostname_findings WHERE assessment_id = ? AND hostname = ?", key
+        ).fetchone()
+        if seen is None:
+            if not allow_new:
+                return "limit_reached"
+            connection.execute(
+                "INSERT INTO hostname_findings VALUES (?, ?, ?)", (*key, _timestamp(now))
+            )
+        connection.execute(
+            """INSERT INTO hostname_observations VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (assessment_id, hostname, source, original_hostname) DO NOTHING""",
+            (*key, source, original, _timestamp(now)),
+        )
+        return "accepted" if seen is None else "duplicate"
 
     def audit_events(self) -> tuple[AuditEvent, ...]:
         """Return metadata-only events in append order."""
@@ -257,8 +455,11 @@ class ScopeReview:
 
     @contextmanager
     def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        if write and self._read_only:
+            raise StorageError("The scope review database is open for read-only use.")
+        database = f"{self._path.as_uri()}?mode=ro" if self._read_only else str(self._path)
         try:
-            with closing(sqlite3.connect(self._path)) as connection, connection:
+            with closing(sqlite3.connect(database, uri=self._read_only)) as connection, connection:
                 connection.row_factory = sqlite3.Row
                 connection.execute("PRAGMA foreign_keys = ON")
                 if write:
@@ -271,15 +472,7 @@ class ScopeReview:
         self, assessment_id: UUID, kind: str, evaluate: Callable[[ScopePolicy], Decision]
     ) -> Decision:
         with self._connection(write=True) as connection:
-            row = connection.execute(
-                """SELECT r.* FROM scope_revisions r JOIN scope_assessments a
-                ON a.scope_id = r.scope_id AND a.revision = r.revision
-                WHERE a.assessment_id = ?""",
-                (str(assessment_id),),
-            ).fetchone()
-            if row is None:
-                raise AuthorizationError("Unknown scope assessment.")
-            revision = self._revision(row)
+            revision = self._assessment_revision(connection, assessment_id)
             now = _utc(self._clock())
             decision = (
                 evaluate(ScopePolicy(revision.rules))
@@ -296,6 +489,18 @@ class ScopeReview:
                 allowed=decision.allowed,
             )
             return decision
+
+    @staticmethod
+    def _assessment_revision(connection: sqlite3.Connection, assessment_id: UUID) -> ScopeRevision:
+        row = connection.execute(
+            """SELECT r.* FROM scope_revisions r JOIN scope_assessments a
+            ON a.scope_id = r.scope_id AND a.revision = r.revision
+            WHERE a.assessment_id = ?""",
+            (str(assessment_id),),
+        ).fetchone()
+        if row is None:
+            raise AuthorizationError("Unknown scope assessment.")
+        return ScopeReview._revision(row)
 
     @staticmethod
     def _latest(connection: sqlite3.Connection, scope_id: UUID) -> ScopeRevision:

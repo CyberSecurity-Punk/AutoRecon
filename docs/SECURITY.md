@@ -4,6 +4,8 @@
 
 Assessment commands are offline syntax and configuration checks. `tools` invokes fixed local version commands with timeouts and a limited child environment. Target text is absent from those command arguments. Configuration display redacts custom text and paths. Debug output shows exception categories and code locations.
 
+Hostname import requires an existing, acknowledged assessment. The CLI also requires explicit acknowledgement for the import. The base must be in scope, and each saved hostname must be a strict subdomain of the base and allowed by the pinned revision. An expiry or audit-write failure rolls back the batch. Rejected raw values are omitted from SQLite. Audit events carry a reason and the assessment and revision references. Stored observations describe historical evidence. They grant no permissions.
+
 ## Mandatory policy for future target contact
 
 1. **Validity.** Parse and normalize domain names, IPv4 and IPv6 addresses, CIDRs, and applicable URLs. Accept a CIDR only when its prefix and network boundary are valid. Syntax conveys no permission.
@@ -23,5 +25,18 @@ An operator can stop work, and a canceled or partial assessment must retain its 
 - Accept evidence for a redirect only within the same approved HTTP or HTTPS origin. Resolve relative references against the supplied source and consider scheme, hostname, and effective port. Reject cross-origin destinations, unsupported schemes, user information, and excluded hosts or addresses. Web origins use ASCII DNS names or canonical IP literals. Ambiguous hostname forms are rejected. The review does not issue or follow requests.
 - Keep authorization, scope revision, target, DNS, peer, redirect, and cleanup events with UTC timestamps and stable reason codes. Store opaque references in audit events. Omit raw URLs, query strings, headers, credentials, and free-form notes. Keep the database in a directory with restricted access.
 - Set audit retention to 90 days by default and make it configurable. Expiry makes events eligible for explicit cleanup. Cleanup reports the affected count and records it in the same transaction. Scope revisions and assessment bindings survive audit cleanup.
+
+## Transport support
+
+AutoRecon currently supports offline review of supplied DNS and connected-peer evidence. A lookup failure or timeout has a separate denial reason from an empty answer set. Missing or invalid peer evidence is denied. With an explicitly supplied expected address, the observed peer must match that address even if another peer was also present in the approved answer set.
+
+| Configuration | Connection-time enforcement |
+|---|---|
+| Live DNS resolution and direct HTTP or TCP connections | Unsupported. AutoRecon has no live resolver or target transport. |
+| Explicit or environment-configured proxies | Unsupported. The offline review observes neither the proxy nor its upstream peer. |
+| Pooled or reused connections | Unsupported. The review cannot associate a live connection with an assessment scope revision. |
+| Redirect following and credential forwarding | Unsupported. Only supplied redirect evidence is reviewed. |
+
+An offline allow decision applies only to the evidence supplied. It does not prove how an address was resolved, how a connection was established, or that DNS rebinding was prevented.
 
 See [testing](TESTING.md) for offline policy acceptance fixtures and the [database design](DATABASE.md) for stored fields.
