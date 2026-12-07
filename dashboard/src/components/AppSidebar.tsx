@@ -3,13 +3,15 @@ import { NavLink } from "react-router-dom"
 import { version } from "../../package.json"
 import { navigation } from "../layouts/navigation"
 import { DatabaseStatus } from "./DatabaseStatus"
+import type { DatabaseState } from "./DatabaseStatus"
 
-export function AppSidebar({ collapsed = false, mobile = false, search, onToggle, onNavigate }: {
+export function AppSidebar({ collapsed = false, mobile = false, search, onToggle, onNavigate, databaseState }: {
   collapsed?: boolean
   mobile?: boolean
   search: string
   onToggle: () => void
   onNavigate?: () => void
+  databaseState?: DatabaseState
 }) {
   const ToggleIcon = mobile ? X : collapsed ? PanelLeftOpen : PanelLeftClose
   const toggleLabel = mobile ? "Close navigation" : collapsed ? "Expand sidebar" : "Collapse sidebar"
@@ -27,7 +29,7 @@ export function AppSidebar({ collapsed = false, mobile = false, search, onToggle
       )}
     </nav>
     <footer className="sidebar-footer">
-      <DatabaseStatus />
+      <DatabaseStatus state={databaseState} />
       <div className={collapsed ? "sr-only" : "sidebar-version"}>Dashboard <span>v{version}</span></div>
     </footer>
   </aside>

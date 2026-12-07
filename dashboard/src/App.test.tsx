@@ -3,8 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { App } from "./App"
-
-vi.mock("./charts/EvidenceChart", () => ({ EvidenceChart: () => <div>Sample evidence chart</div> }))
+import { assessmentPage } from "./test/apiFixtures"
 
 function mount(route = "/") {
   render(<MemoryRouter initialEntries={[route]}><App /></MemoryRouter>)
@@ -13,6 +12,7 @@ function mount(route = "/") {
 
 describe("dashboard preview navigation", () => {
   it("opens all four pages and marks the current navigation item", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(assessmentPage([]))))
     const user = mount()
     const navigation = within(screen.getByRole("navigation", { name: "Dashboard navigation" }))
     for (const title of ["Overview", "Hostnames", "HTTP Observations", "Audit"]) {

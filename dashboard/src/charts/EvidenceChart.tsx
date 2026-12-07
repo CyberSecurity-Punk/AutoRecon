@@ -1,26 +1,21 @@
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import type { PreviewAssessment } from "../data/preview"
+import type { OverviewResponse } from "../services/contracts"
 
 const dayLabel = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" })
 
-export function EvidenceChart({ assessment }: { assessment: PreviewAssessment }) {
-  const latest = [...assessment.observations.map(({ time }) => time), ...assessment.hostnames.map(({ firstSeen }) => firstSeen)].sort().at(-1)
-  if (!latest) return <p className="chart-empty">No sample evidence to chart.</p>
-  const end = new Date(latest)
-  end.setUTCHours(0, 0, 0, 0)
-  const data = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(end)
-    day.setUTCDate(end.getUTCDate() - (6 - index))
-    const key = day.toISOString().slice(0, 10)
-    return {
-      label: dayLabel.format(day),
-      hostnames: assessment.hostnames.filter(({ firstSeen }) => firstSeen.startsWith(key)).length,
-      observations: assessment.observations.filter(({ time }) => time.startsWith(key)).length,
-    }
-  })
+export function EvidenceChart({ counts }: { counts: OverviewResponse["daily_counts"] }) {
+  if (!counts.some((day) => day.hostnames_first_seen || day.http_observations || day.audit_events)) {
+    return <p className="chart-empty">No evidence recorded in this period.</p>
+  }
+  const data = counts.map((day) => ({
+    label: dayLabel.format(new Date(day.date)),
+    hostnames: day.hostnames_first_seen,
+    observations: day.http_observations,
+    audit: day.audit_events,
+  }))
   return <div className="evidence-chart">
-    <p className="sr-only">{data.map((day) => `${day.label}: ${day.hostnames} accepted hostnames, ${day.observations} HTTP observations.`).join(" ")}</p>
-    <div className="chart-legend" aria-hidden><span><i />Accepted hostnames</span><span><i />HTTP observations</span></div>
+    <p className="sr-only">{data.map((day) => `${day.label}: ${day.hostnames} accepted hostnames, ${day.observations} HTTP observations, ${day.audit} audit events.`).join(" ")}</p>
+    <div className="chart-legend" aria-hidden><span><i />Accepted hostnames</span><span><i />HTTP observations</span><span><i />Audit events</span></div>
     <div className="chart-plot" aria-hidden>
       <ResponsiveContainer width="100%" height={212}>
         <BarChart data={data} margin={{ top: 9, right: 9, bottom: 0, left: -22 }} barGap={4} accessibilityLayer={false}>
@@ -30,6 +25,7 @@ export function EvidenceChart({ assessment }: { assessment: PreviewAssessment })
           <Tooltip cursor={{ fill: "var(--color-raised)" }} contentStyle={{ background: "var(--color-canvas)", borderColor: "var(--color-outline)", borderRadius: 8 }} />
           <Bar dataKey="hostnames" name="Accepted hostnames" fill="var(--color-teal)" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
           <Bar dataKey="observations" name="HTTP observations" fill="#6EA2C8" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+          <Bar dataKey="audit" name="Audit events" fill="#BD9ADB" radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

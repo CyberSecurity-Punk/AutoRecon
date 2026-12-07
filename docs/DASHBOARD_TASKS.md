@@ -16,8 +16,8 @@ No operational assessment database was found in the checkout. Before testing wit
 | D0 | Inspect existing database and dashboard architecture. | Complete |
 | D1 | Establish the visual design system and refine dashboard documentation. | Complete |
 | D2 | Build frontend layout, navigation, and representative page states. | Complete |
-| D3 | Implement the read-only FastAPI backend and security middleware. | Pending |
-| D4 | Connect SQLite and build the assessment overview. | Pending |
+| D3 | Implement the read-only FastAPI backend and security middleware. | Complete |
+| D4 | Connect SQLite and build the assessment overview. | Complete |
 | D5 | Add hostname search, filters, pagination, and details. | Pending |
 | D6 | Add HTTP observations and charts for reported evidence. | Pending |
 | D7 | Add retained audit activity and scope revision details. | Pending |
@@ -59,4 +59,22 @@ Each phase must preserve the [six design rules](DASHBOARD_PRD.md#non-negotiable-
 
 Run the local frontend from `dashboard/` with `npm ci` and `npm run dev`, then open `http://127.0.0.1:4172`. On Windows from PowerShell, use `npm.cmd` if script execution policy prevents `npm`. The production preview uses `npm run build` followed by `npm run preview` on `127.0.0.1:4173`. The browser suite uses an installed Playwright Chromium build or `PLAYWRIGHT_CHANNEL=msedge` with installed Microsoft Edge.
 
-D3 is pending. [Product scope](DASHBOARD_PRD.md) · [Architecture and schema](DASHBOARD_ARCHITECTURE.md) · [API](DASHBOARD_API.md) · [Design](DASHBOARD_DESIGN.md) · [Security](DASHBOARD_SECURITY.md)
+## D3 handoff
+
+- [x] Add the seven local FastAPI endpoints, bounded queries, Pydantic projections, and safe errors.
+- [x] Enable SQLite URI read-only mode, query-only settings, and a restrictive authorizer. Reject missing, incompatible, and WAL files without creating or migrating them.
+- [x] Preserve pinned revisions across assessment, hostname, observation, and audit reads. Verify the treatment of absent observations and reported 403 and 503 responses.
+- [x] Verify the localhost launcher, Host and Origin protections, exact-origin CORS option, and disabled mutation APIs with disposable fixtures.
+- [x] Document the backend launch and typed API contract for future React integration.
+
+## D4 handoff
+
+- [x] Connect the selector and Overview to the read-only assessment list and overview endpoints on loopback.
+- [x] Preserve the selected assessment's pinned revision, cancel outdated requests, and render loading, empty, error, and retry states.
+- [x] Display recorded hostname counts, HTTP totals and outcomes, daily evidence, and retained audit decisions. Keep `No observation` distinct from `Reported unreachable`.
+- [x] Keep Hostnames, HTTP Observations, and Audit on labeled sample data.
+- [x] Document the local launch configuration and the existing HTTP family-count limitation.
+- [x] Verify TypeScript, the production Vite bundle, 19 Vitest tests, 3 Playwright viewport checks, and 155 Python regression tests.
+- [x] Verify the browser against the running FastAPI server and a disposable SQLite fixture with two assessment revisions. Confirm the database hash stays unchanged.
+
+[Local launch](DASHBOARD_ARCHITECTURE.md#local-launch) · [Product scope](DASHBOARD_PRD.md) · [API and aggregation semantics](DASHBOARD_API.md#overview-semantics) · [Design](DASHBOARD_DESIGN.md) · [Security](DASHBOARD_SECURITY.md)

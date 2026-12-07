@@ -1,0 +1,428 @@
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import Mock
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from autorecon import __version__
+from autorecon.core.scope import DomainRule, ScopeRules
+from autorecon.dashboard_api import main
+from autorecon.dashboard_api.config import DEFAULT_PORT, HOST, DashboardConfig
+from autorecon.dashboard_api.database import ReadOnlyDatabase
+from autorecon.storage.scope_review import RevisionReason, ScopeReview
+
+BASE = f"http://{HOST}:{DEFAULT_PORT}"
+FRONTEND = "http://127.0.0.1:4172"
+SHARED = "shared.example.test"
+NONE = "none.example.test"
+OFFLINE = "offline.example.test"
+SECRET = "sample-secret-that-must-not-be-returned"
+
+
+@dataclass(frozen=True)
+class Evidence:
+    path: Path
+    first: UUID
+    second: UUID
+    scope: UUID
+    now: datetime
+
+
+@pytest.fixture
+def evidence(tmp_path: Path) -> Evidence:
+    path = tmp_path / "private-assessment.sqlite3"
+    now = datetime.now(UTC)
+    clock = Mock(return_value=now - timedelta(minutes=10))
+    store = ScopeReview(path, clock=clock)
+    owner = uuid4()
+    rules = ScopeRules(
+        domains=(DomainRule(name="example.test", include_subdomains=True),),
+        networks=("192.0.2.0/24",),
+        web_origins=(f"https://{SHARED}", f"http://{OFFLINE}"),
+    )
+    expiry = now + timedelta(days=1)
+    scope = store.approve(owner, rules, acknowledged=True, expires_at=expiry)
+    first = store.open_assessment(scope.scope_id, owner, revision=1, acknowledged=True)
+    clock.return_value = now
+    summary = store.import_hostnames(
+        first, "example.test", (SHARED, NONE, OFFLINE, "elsewhere.test"), source="inventory"
+    )
+    assert summary.accepted == 3 and summary.rejected == 1
+    store.import_hostnames(first, "example.test", ("SHARED.Example.Test.",), source="secondary")
+
+    def reachable(status: int, observed_at: datetime) -> str:
+        return json.dumps(
+            {
+                "hostname": SHARED,
+                "scheme": "https",
+                "outcome": "reachable",
+                "observed_at": observed_at.isoformat(),
+                "http_status": status,
+                "dns_answers": ["192.0.2.10"],
+                "expected_ip": "192.0.2.10",
+                "observed_peer": "192.0.2.10",
+                "final_url": f"https://{SHARED}/private?token={SECRET}",
+                "metadata": {
+                    "content_type": f"text/html; token={SECRET}",
+                    "title": SECRET,
+                    "server": SECRET,
+                    "tls_valid": True,
+                    "response_time_ms": 13.25,
+                },
+            }
+        )
+
+    summary = store.import_http_observations(
+        first,
+        "example.test",
+        (
+            reachable(403, now - timedelta(minutes=2)),
+            reachable(503, now - timedelta(minutes=1)),
+            json.dumps(
+                {
+                    "hostname": OFFLINE,
+                    "scheme": "http",
+                    "outcome": "unreachable",
+                    "observed_at": now.isoformat(),
+                    "error_category": "connection_refused",
+                }
+            ),
+        ),
+        source="file",
+    )
+    assert (summary.reachable, summary.unreachable) == (2, 1)
+    store.revise(
+        scope.scope_id,
+        owner,
+        rules,
+        previous_revision=1,
+        acknowledged=True,
+        expires_at=expiry,
+        reason=RevisionReason.SCOPE_CHANGED,
+    )
+    second = store.open_assessment(scope.scope_id, owner, revision=2, acknowledged=True)
+    store.import_hostnames(
+        second, "example.test", (SHARED, "only-second.example.test"), source="file"
+    )
+    assert (
+        store.import_http_observations(
+            second, "example.test", (reachable(200, now),), source="secondary"
+        ).reachable
+        == 1
+    )
+    store.revise(
+        scope.scope_id,
+        owner,
+        rules,
+        previous_revision=2,
+        acknowledged=True,
+        expires_at=expiry,
+        reason=RevisionReason.SCOPE_CHANGED,
+    )
+    return Evidence(path, first, second, scope.scope_id, now)
+
+
+def make_client(db: Path | None, origin: str | None = None) -> TestClient:
+    return TestClient(
+        main.create_app(DashboardConfig(db, frontend_origin=origin)),
+        base_url=BASE,
+        client=(HOST, 50_000),
+        follow_redirects=False,
+    )
+
+
+def url(assessment: UUID, view: str) -> str:
+    return f"/api/assessments/{assessment}/{view}"
+
+
+def test_health_ready_and_no_mutations(evidence: Evidence) -> None:
+    before = evidence.path.read_bytes()
+    with make_client(evidence.path) as client:
+        response = client.get("/api/health")
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": "ok",
+            "database_status": "ready",
+            "read_only": True,
+            "api_version": __version__,
+        }
+        assert response.headers["cache-control"] == "no-store"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            rejected = client.request(method, "/api/health")
+            assert rejected.status_code == 405 and rejected.headers["allow"] == "GET"
+        for path in ("/docs", "/redoc", "/openapi.json", "/api/scan", "/api/approve"):
+            assert client.get(path).status_code == 404
+    assert evidence.path.read_bytes() == before
+
+
+def test_missing_wal_and_incompatible_databases_are_not_changed(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.sqlite3"
+    with make_client(None) as client:
+        assert client.get("/api/health").json()["database_status"] == "not_configured"
+    with make_client(missing) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 503 and health.json()["database_status"] == "unavailable"
+        assert missing.name not in health.text and client.get("/api/assessments").status_code == 503
+    assert not missing.exists()
+
+    incompatible = tmp_path / "unrelated.sqlite3"
+    with closing(sqlite3.connect(incompatible)) as conn, conn:
+        conn.execute("CREATE TABLE unrelated (id)")
+    original = incompatible.read_bytes()
+    with make_client(incompatible) as client:
+        assert client.get("/api/health").json()["database_status"] == "incompatible"
+    assert incompatible.read_bytes() == original
+
+    wal = tmp_path / "wal.sqlite3"
+    ScopeReview(wal)
+    with closing(sqlite3.connect(wal)) as conn, conn:
+        assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    before = sorted(tmp_path.iterdir())
+    wal_before = wal.read_bytes()
+    with make_client(wal) as client:
+        assert client.get("/api/health").json()["database_status"] == "incompatible"
+    assert sorted(tmp_path.iterdir()) == before and wal.read_bytes() == wal_before
+
+
+def test_reader_rejects_writes_attach_and_unsafe_pragmas(
+    evidence: Evidence, tmp_path: Path
+) -> None:
+    original = evidence.path.read_bytes()
+    attached = tmp_path / "attached.sqlite3"
+    with ReadOnlyDatabase(evidence.path).connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM scope_assessments").fetchone()[0] == 2
+        for sql, params in (
+            ("CREATE TABLE forbidden(id)", ()),
+            ("INSERT INTO hostname_findings VALUES ('', '', '')", ()),
+            ("UPDATE scope_assessments SET revision=99", ()),
+            ("DELETE FROM audit_events", ()),
+            ("ATTACH DATABASE ? AS forbidden", (str(attached),)),
+            ("PRAGMA query_only=OFF", ()),
+            ("SELECT operator_id FROM scope_revisions", ()),
+        ):
+            with pytest.raises(sqlite3.DatabaseError):
+                conn.execute(sql, params)
+        conn.set_authorizer(None)
+        conn.execute("PRAGMA query_only=OFF")
+        with pytest.raises(sqlite3.OperationalError) as write_failure:
+            conn.execute("DELETE FROM audit_events")
+        assert write_failure.value.sqlite_errorcode == sqlite3.SQLITE_READONLY
+    assert evidence.path.read_bytes() == original and not attached.exists()
+
+
+def test_assessments_and_overview_use_pinned_scope_and_real_counts(evidence: Evidence) -> None:
+    with make_client(evidence.path) as client:
+        page = client.get("/api/assessments", params={"page_size": 1, "sort": "approved_at"}).json()
+        assert (page["page_size"], page["total"], len(page["items"])) == (1, 2, 1)
+        assert page["items"][0]["revision"] == 2
+        assert page["items"][0]["assessment_started_at"]
+        assert all(page["items"][0][key] is None for key in ("target", "status", "created_at"))
+        assert (
+            client.get("/api/assessments", params={"scope_status": "expired"}).json()["total"] == 0
+        )
+
+        response = client.get(url(evidence.first, "overview"), params={"days": 7})
+        assert response.status_code == 200, response.text
+        overview = response.json()
+        assert overview["scope_id"] == str(evidence.scope)
+        assert overview["revision"] == overview["assessment"]["revision"] == 1
+        assert [row["revision"] for row in overview["scope"]["history"]] == [1]
+        assert overview["totals"] == {
+            "accepted_hostnames": 3,
+            "hostname_rejection_decisions": 1,
+            "http_observations": 3,
+            "hostnames_with_http": 2,
+            "hostnames_without_http": 1,
+            "audit_events": 9,
+        }
+        assert overview["http_response_counts"] == {
+            "1xx": 0,
+            "2xx": 0,
+            "3xx": 0,
+            "4xx": 1,
+            "5xx": 1,
+        }
+        assert overview["endpoint_outcomes"] == {"reachable": 1, "unreachable": 1, "failed": 0}
+        assert len(overview["daily_counts"]) == 7
+        assert overview["hostname_sources"][0] == {"source": "inventory", "hostname_count": 3}
+        assert "operator_id" not in response.text
+        other = client.get(url(evidence.second, "overview")).json()
+        assert [row["revision"] for row in other["scope"]["history"]] == [2, 1]
+        assert other["http_response_counts"]["2xx"] == 1
+
+
+def test_hostnames_filter_page_and_detail_with_assessment_isolation(evidence: Evidence) -> None:
+    with make_client(evidence.path) as client:
+        endpoint = url(evidence.first, "hostnames")
+        page = client.get(endpoint, params={"page_size": 2, "page": 2, "direction": "asc"}).json()
+        assert page["total"] == 3 and page["items"][0]["hostname"] == SHARED
+        assert page["items"][0]["sources_preview"] == ["inventory", "secondary"]
+        assert page["items"][0]["provenance_count"] == 2
+        filtered = client.get(endpoint, params={"source": "secondary", "q": "SHAR"}).json()
+        assert filtered["revision"] == 1 and filtered["total"] == 1
+        missing = client.get(endpoint, params={"has_observation": "false"}).json()
+        assert missing["items"][0]["hostname"] == NONE
+        assert missing["items"][0]["http_observation_count"] == 0
+        assert missing["items"][0]["latest_http_observed_at"] is None
+        assert client.get(endpoint, params={"decision": "rejected"}).json()["items"] == []
+        response = client.get(endpoint + "/SHARED.example.test.", params={"page_size": 1})
+        assert response.status_code == 200
+        detail = response.json()
+        assert detail["revision"] == 1 and detail["hostname"]["validation_decision"] == "accepted"
+        assert detail["provenance"]["total"] == detail["observations"]["total"] == 2
+        assert detail["observations"]["items"][0]["http_status"] == 503
+        assert detail["related_audit_events"] is None
+        assert client.get(endpoint + "/only-second.example.test").status_code == 404
+        other = client.get(url(evidence.second, f"hostnames/{SHARED}")).json()
+        assert other["revision"] == 2 and other["observations"]["total"] == 1
+
+
+def test_observations_filters_and_metadata_redaction(evidence: Evidence) -> None:
+    with make_client(evidence.path) as client:
+        endpoint = url(evidence.first, "observations")
+        for status in (403, 503):
+            response = client.get(
+                endpoint,
+                params={
+                    "http_status": status,
+                    "tls_status": "valid",
+                    "scheme": "https",
+                    "from": (evidence.now - timedelta(hours=1)).isoformat(),
+                    "to": (evidence.now + timedelta(hours=1)).isoformat(),
+                },
+            )
+            assert response.status_code == 200, response.text
+            row = response.json()["items"][0]
+            assert (row["http_status"], row["outcome"]) == (status, "reachable")
+            assert row["metadata"] == {
+                "content_type": "text/html",
+                "tls_valid": True,
+                "tls_expires_at": None,
+                "response_time_ms": 13.25,
+            }
+            assert row["final_origin"] == f"https://{SHARED}:443"
+            assert SECRET not in response.text
+        offline = client.get(endpoint, params={"tls_status": "not_applicable"}).json()["items"]
+        assert [(row["hostname"], row["outcome"], row["http_status"]) for row in offline] == [
+            (OFFLINE, "unreachable", None)
+        ]
+        assert client.get(endpoint, params={"hostname": NONE}).json()["total"] == 0
+        assert (
+            client.get(endpoint, params={"status_family": "4xx", "http_status": 503}).json()[
+                "total"
+            ]
+            == 0
+        )
+
+
+def test_audit_filters_and_unrecognized_reason_redaction(evidence: Evidence) -> None:
+    with closing(sqlite3.connect(evidence.path)) as conn, conn:
+        conn.execute(
+            """INSERT INTO audit_events
+            (occurred_at, kind, scope_id, revision, assessment_id, reason)
+            VALUES (?, ?, ?, 1, ?, ?)""",
+            (evidence.now.isoformat(), SECRET, str(evidence.scope), str(evidence.first), SECRET),
+        )
+    with make_client(evidence.path) as client:
+        endpoint = url(evidence.first, "audit")
+        response = client.get(
+            endpoint,
+            params={
+                "kind": "hostname_import",
+                "decision": "denied",
+                "revision": 1,
+                "reason": "outside_scope",
+            },
+        )
+        assert response.status_code == 200
+        assert (
+            response.json()["total"] == 1
+            and response.json()["items"][0]["reason"] == "outside_scope"
+        )
+        assert client.get(endpoint, params={"revision": 2}).status_code == 404
+        redacted = client.get(endpoint, params={"decision": "unrecorded"})
+        assert redacted.json()["total"] == 1
+        assert redacted.json()["items"][0]["reason"] == "unrecognized"
+        assert SECRET not in redacted.text
+
+
+@pytest.mark.parametrize(
+    ("view", "params"),
+    [
+        ("hostnames", {"sort": "hostname DESC; SELECT 1"}),
+        ("hostnames", {"page_size": 101}),
+        ("hostnames", {"database": SECRET}),
+        ("observations", {"tls_status": "foo"}),
+        ("observations", {"http_status": 99}),
+        ("observations", {"from": "2025-01-01T00:00:00", "to": "2025-01-02T00:00:00Z"}),
+        ("observations", {"from": "2025-01-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}),
+        ("overview", {"days": 60}),
+        ("audit", {"reason": SECRET}),
+    ],
+)
+def test_query_validation_errors_are_bounded_and_redacted(
+    evidence: Evidence, view: str, params: dict[str, str | int]
+) -> None:
+    with make_client(evidence.path) as client:
+        result = client.get(url(evidence.first, view), params=params)
+        assert result.status_code == 422, result.text
+        assert result.json()["error"]["code"] == "invalid_input"
+        assert SECRET not in result.text
+
+
+def test_missing_resources_and_sql_text_is_used_as_data(evidence: Evidence) -> None:
+    with make_client(evidence.path) as client:
+        response = client.get(url(evidence.first, "hostnames"), params={"q": "%' OR 1=1 --"})
+        assert response.status_code == 200 and response.json()["total"] == 0
+        assert client.get(f"/api/assessments/{SECRET}/overview").status_code == 422
+        for view in ("overview", "hostnames", f"hostnames/{SHARED}", "observations", "audit"):
+            assert client.get(url(uuid4(), view)).status_code == 404
+        assert client.get(url(evidence.first, "hostnames/:")).status_code == 422
+
+
+def test_local_http_cors_and_fixed_listener(
+    evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with make_client(evidence.path, FRONTEND) as client:
+        health = client.get("/api/health", headers={"Origin": FRONTEND})
+        assert health.headers["access-control-allow-origin"] == FRONTEND
+        assert "access-control-allow-credentials" not in health.headers
+        preflight = client.options(
+            "/api/health", headers={"Origin": FRONTEND, "Access-Control-Request-Method": "GET"}
+        )
+        assert preflight.status_code == 200
+        rejected_preflight = client.options(
+            "/api/health", headers={"Origin": FRONTEND, "Access-Control-Request-Method": "POST"}
+        )
+        assert rejected_preflight.status_code == 400
+        assert rejected_preflight.json()["error"]["code"] == "invalid_preflight"
+        for headers in (
+            {"Origin": "https://example.test"},
+            {"Origin": "null"},
+            {"Sec-Fetch-Site": "cross-site"},
+        ):
+            response = client.get("/api/health", headers=headers)
+            assert (
+                response.status_code == 403
+                and "access-control-allow-origin" not in response.headers
+            )
+        assert client.get("/api/health", headers={"Host": "attacker.test"}).status_code == 400
+        assert client.get("/api/health", headers={"Host": "127.0.0.1:1111"}).status_code == 400
+    with TestClient(main.create_app(), base_url=BASE, client=("192.0.2.7", 50_000)) as remote:
+        assert remote.get("/api/health").status_code == 403
+    with pytest.raises(ValueError):
+        DashboardConfig(frontend_origin="http://0.0.0.0:4172")
+    run = Mock()
+    monkeypatch.setattr(main.uvicorn, "run", run)
+    monkeypatch.setattr("sys.argv", ["dashboard_api"])
+    main.main()
+    assert run.call_args.kwargs["host"] == HOST
+    assert run.call_args.kwargs["proxy_headers"] is False
+    assert run.call_args.kwargs["access_log"] is False

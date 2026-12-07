@@ -8,7 +8,7 @@ export default defineConfig({
   preview: { host: "127.0.0.1", port: 4173, strictPort: true, cors: false },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.tsx"],
+    include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
   },
 })
