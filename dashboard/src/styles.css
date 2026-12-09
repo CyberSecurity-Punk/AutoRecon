@@ -169,10 +169,9 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; }
 .clear-search { display: grid; flex: none; place-items: center; border-radius: 4px; width: 23px; height: 24px; }
 .clear-search:hover { background: var(--color-raised); color: var(--color-ink); }
 .toolbar-link { margin-left: auto; }
-.date-range { position: relative; }
 .date-range summary { list-style: none; cursor: pointer; }
 .date-range summary::-webkit-details-marker { display: none; }
-.date-range-fields { position: absolute; top: calc(100% + 5px); right: 0; z-index: 2; display: grid; gap: 8px; width: 195px; background: var(--color-sidebar); border: 1px solid var(--color-outline); border-radius: 8px; padding: 10px; }
+.date-range-fields { display: grid; gap: 8px; width: 195px; margin-top: 5px; background: var(--color-sidebar); border: 1px solid var(--color-outline); border-radius: 8px; padding: 10px; }
 .date-range-fields label { display: grid; gap: 3px; color: var(--color-muted); }
 .date-range-fields input { min-height: 36px; background: var(--color-canvas); border: 1px solid var(--color-outline); border-radius: 6px; padding: 0 6px; color: var(--color-ink); }
 .table-scroll { position: relative; width: 100%; min-width: 0; contain: inline-size; overflow-x: auto; outline-offset: -2px; }
@@ -277,7 +276,6 @@ dialog::backdrop { background: rgb(3 9 14 / 65%); }
   .csv-export { max-width: 55%; }
   .toolbar-link { margin-left: 0; }
   .table-toolbar .search-input { min-width: min(185px, 100%); }
-  .date-range-fields { position: static; margin-top: 5px; }
 }
 @media (max-width: 390px) {
   .topbar-controls { gap: 6px; }

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
-import { assessmentPage, auditPage, firstAssessment, hostnameDetail, hostnamePage, observationPage, observationRow, overviewFixture } from "../src/test/apiFixtures"
+import { assessmentPage, auditEvent, auditPage, firstAssessment, hostnameDetail, hostnamePage, hostnameRow, observationPage, observationRow, overviewFixture } from "../src/test/apiFixtures"
 
 async function expectLayoutToFit(page: Page, width: number) {
   const layout = await page.evaluate((viewportWidth) => ({
@@ -41,13 +41,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 920, height: 900 
     const apiRequests: string[] = []
     const exports: string[] = []
     const base = `/api/assessments/${firstAssessment.assessment_id}`
+    const longHostname = `${"a".repeat(60)}.${"b".repeat(60)}.example.test`
+    const longReason = "operator_acknowledgement_required"
     const responses: Record<string, unknown> = {
       "/api/assessments": assessmentPage(),
       [`${base}/overview`]: overviewFixture(),
-      [`${base}/hostnames`]: hostnamePage(),
+      [`${base}/hostnames`]: hostnamePage(firstAssessment, [hostnameRow(), hostnameRow(longHostname)]),
       [`${base}/hostnames/api.example.test`]: hostnameDetail(),
       [`${base}/observations`]: observationPage(firstAssessment, [observationRow(), observationRow({ observation_id: 2, http_status: 503 })]),
-      [`${base}/audit`]: auditPage(),
+      [`${base}/audit`]: auditPage(firstAssessment, [auditEvent(), auditEvent({ event_id: 2, reason: longReason })]),
     }
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url())
@@ -65,7 +67,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 920, height: 900 
       }
       else { outbound.push(url.origin); await route.abort() }
     })
-    await page.goto("/")
+    const document = await page.goto("/")
+    expect(document?.headers()["x-frame-options"]).toBe("DENY")
+    await expect(page.locator('meta[http-equiv="Content-Security-Policy"]'))
+      .toHaveAttribute("content", /connect-src http:\/\/127\.0\.0\.1:8765/)
     await expect(page.getByRole("option", { name: /11111111/ })).toBeAttached()
     await page.getByRole("combobox", { name: "Assessment" }).selectOption(firstAssessment.assessment_id)
     await expect(page.getByRole("heading", { name: "Assessment summary" })).toBeVisible()
@@ -82,6 +87,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 920, height: 900 
     await page.getByRole("link", { name: "Hostnames", exact: true }).click()
     await expect(page.getByRole("heading", { name: "Hostnames", exact: true, level: 1 })).toBeVisible()
     await expect(page.getByRole("table", { name: "Hostname inventory" })).toBeVisible()
+    await expect(page.getByText(longHostname, { exact: true })).toHaveCSS("overflow-wrap", "anywhere")
     await expectCsvDownload(page, "hostnames", '"api.example.test"')
     await expectLayoutToFit(page, viewport.width)
     const opener = page.getByRole("button", { name: "Details for api.example.test" })
@@ -101,6 +107,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 920, height: 900 
     const observations = page.getByRole("table", { name: "HTTP observations" })
     await expect(observations.getByRole("cell", { name: "503", exact: true })).toBeVisible()
     await expect(page.locator(".recharts-wrapper")).toBeVisible()
+    await page.getByText("Date range", { exact: true }).click()
+    await expect(page.getByLabel("From (UTC)")).toBeVisible()
+    const dates = await page.locator(".date-range-fields").boundingBox()
+    const tableBounds = await observations.boundingBox()
+    expect(dates!.y + dates!.height).toBeLessThanOrEqual(tableBounds!.y)
     await expectCsvDownload(page, "http-observations", '"503","reachable"')
     await expectLayoutToFit(page, viewport.width)
     const observationOpener = page.getByRole("button", { name: "Details for api.example.test 503, observation 2" })
@@ -118,6 +129,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 920, height: 900 
     await expect(page.getByRole("combobox", { name: "Assessment" })).toHaveValue(firstAssessment.assessment_id)
     const auditTable = page.getByRole("table", { name: "Audit records" })
     await expect(auditTable.getByRole("cell", { name: "outside_parent_domain" })).toBeVisible()
+    await expect(auditTable.getByRole("cell", { name: longReason })).toHaveCSS("overflow-wrap", "anywhere")
     await expectCsvDownload(page, "audit", '"hostname_import","false","outside_parent_domain"')
     await expectLayoutToFit(page, viewport.width)
     const auditOpener = auditTable.getByRole("button", { name: "Details for Hostname import, event 1" })

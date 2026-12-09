@@ -53,7 +53,7 @@ The detail drawer loads provenance and reported HTTP evidence from the hostname 
 
 HTTP Observations shares the local assessment selector with Overview and Hostnames. The table and drawer use scoped pages from the existing observations route. They show stored outcomes, HTTP statuses, and the API's allowlisted timing and TLS fields. Exact hostname and status filters are debounced. Assessment changes clear the table, filters, and detail selection.
 
-The daily chart uses `overview.daily_counts[].http_observations` for the UTC window selected in Overview. The outcome chart uses `overview.endpoint_outcomes`, which counts the latest reported outcome per hostname and scheme across the assessment. Neither chart uses table pagination or table filters. The observations page omits a status-family chart because the existing aggregate can undercount families with several distinct codes. It also omits a scheme distribution because the API has no assessment-wide count by scheme.
+The daily chart uses `overview.daily_counts[].http_observations` for the UTC window selected in Overview. The outcome chart uses `overview.endpoint_outcomes`, which counts the latest reported outcome per hostname and scheme across the assessment. These charts use assessment totals. The Overview response-family chart uses `overview.http_response_counts`, which sums counts for recorded codes in each family. The API has no assessment-wide count by scheme.
 
 The date filter converts the selected start day to inclusive UTC midnight and the selected through day to exclusive midnight on the next day. The API fills a single missing bound with a 366-day window. Chart and table requests each have their own loading, error, and retry states.
 

@@ -131,4 +131,34 @@ describe("scoped CSV exports", () => {
     await expect(exportInProgress).rejects.toMatchObject({ name: "AbortError" })
     expect(fetch).toHaveBeenCalledTimes(2)
   })
+
+  it("stops when one identity appears on two pages", async () => {
+    const first = hostPage(1)
+    const duplicate = { ...hostPage(2), items: [first.items[0]] }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(duplicate))
+    vi.stubGlobal("fetch", fetch)
+    await expect(createCsvExport(scopedHostnames, new AbortController().signal, vi.fn())).rejects.toThrow("records changed")
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("cancels during verification and stops before requesting another page", async () => {
+    let beginVerification!: () => void
+    let finish!: (value: Response) => void
+    const verification = new Promise<void>((resolve) => { beginVerification = resolve })
+    const held = new Promise<Response>((resolve) => { finish = resolve })
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(hostPage(1)))
+      .mockResolvedValueOnce(Response.json(hostPage(2))).mockImplementationOnce(() => {
+        beginVerification()
+        return held
+      })
+    vi.stubGlobal("fetch", fetch)
+    const controller = new AbortController()
+    const result = createCsvExport(scopedHostnames, controller.signal, vi.fn())
+    await verification
+    controller.abort()
+    finish(Response.json(hostPage(2)))
+    await expect(result).rejects.toMatchObject({ name: "AbortError" })
+    expect(fetch.mock.calls[2][1].signal.aborted).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
 })

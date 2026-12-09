@@ -422,7 +422,7 @@ class DashboardRepository:
         ).fetchall()
         for status, count in http_rows:
             if status is not None and 100 <= status <= 599:
-                response_counts[_STATUS_FAMILIES[status // 100 - 1]] = count
+                response_counts[_STATUS_FAMILIES[status // 100 - 1]] += count
         outcomes = cast(
             dict[Outcome, int], dict.fromkeys(("reachable", "unreachable", "failed"), 0)
         )

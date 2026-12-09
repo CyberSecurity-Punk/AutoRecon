@@ -57,7 +57,7 @@ describe("live HTTP observations", () => {
     expect(screen.getByRole("combobox", { name: "Assessment" })).toHaveValue(firstAssessment.assessment_id)
   })
 
-  it("uses the overview aggregates for charts and labels their limitations", async () => {
+  it("uses assessment-wide overview aggregates for charts", async () => {
     const summary = overviewFixture()
     summary.totals.http_observations = 42
     summary.endpoint_outcomes = { reachable: 12, unreachable: 3, failed: 4 }
@@ -72,7 +72,7 @@ describe("live HTTP observations", () => {
     expect(await screen.findByText("Jun 1: 20 HTTP observations.")).toBeInTheDocument()
     const charts = within(screen.getByRole("region", { name: "Assessment-wide observation charts" }))
     expect(charts.getByText("Reported reachable").parentElement).toHaveTextContent("12")
-    expect(charts.getByText(/status-family aggregate can undercount/)).toBeVisible()
+    expect(charts.getByText(/one latest recorded outcome per hostname and scheme/i)).toBeVisible()
   })
 
   it("sends exact search, status, scheme, outcome, TLS and UTC date filters and distinguishes zero matches", async () => {

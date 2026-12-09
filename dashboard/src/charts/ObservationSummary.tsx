@@ -50,6 +50,5 @@ export function ObservationSummary({ summary, days, onRetry }: {
         </div>
       </PreviewPanel>
     </div>
-    <p className="muted">The status-family aggregate can undercount families with multiple distinct status codes. Use the table to review exact recorded codes.</p>
   </section>
 }

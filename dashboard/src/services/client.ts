@@ -1,7 +1,7 @@
 import { auditDecisions, auditKinds, auditReasons, decodeAssessmentPage, decodeAuditPage, decodeHostnameDetail, decodeHostnamePage, decodeObservationPage, decodeOverview, httpOutcomes, httpSchemes, isAssessmentId, isCanonicalHostname, isSourceLabel, isTimestamp, observationSortKeys, statusFamilies, tlsStatuses } from "./contracts"
 import type { AssessmentSummary, AuditQuery, HostnameDetailQuery, HostnameQuery, ObservationQuery, OverviewDays } from "./contracts"
+import { localApiOrigin } from "./apiAddress"
 
-const defaultBase = "http://127.0.0.1:8765"
 const messages = {
   configuration: "Set the dashboard API address to a 127.0.0.1 HTTP endpoint with an explicit port.",
   network: "Could not reach the local dashboard backend. Check that it is running and allows this frontend origin.",
@@ -51,10 +51,10 @@ export function validEvidenceTimeRange(from: string | undefined, to: string | un
     end > start && end - start <= maxTimeWindow
 }
 
-export function createDashboardClient(base = import.meta.env.VITE_API_BASE_URL ?? defaultBase, timeoutMs = 8000) {
+export function createDashboardClient(base = import.meta.env.VITE_API_BASE_URL, timeoutMs = 8000) {
+  const origin = localApiOrigin(base)
   async function get<T>(path: string, decode: (data: unknown) => T, signal: AbortSignal): Promise<T> {
-    const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/?$/.exec(base)?.[1]
-    if (!port || Number(port) > 65535) throw new DashboardApiError("configuration")
+    if (!origin) throw new DashboardApiError("configuration")
 
     const controller = new AbortController()
     const cancel = () => controller.abort()
@@ -71,7 +71,7 @@ export function createDashboardClient(base = import.meta.env.VITE_API_BASE_URL ?
     }
     try {
       checkCancellation()
-      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      const response = await fetch(`${origin}${path}`, {
         method: "GET", credentials: "omit", redirect: "error", cache: "no-store",
         referrerPolicy: "no-referrer", signal: controller.signal,
       })

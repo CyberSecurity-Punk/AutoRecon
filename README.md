@@ -2,6 +2,54 @@
 
 AutoRecon Phase 2 provides a command-line interface for local configuration, tool availability, and assessment preflight. Run `autorecon` for the startup screen or `autorecon --help` for command options.
 
+## Local assessment dashboard
+
+The dashboard displays Overview, Hostnames, HTTP Observations, and Audit for an existing local assessment database. It makes read-only requests on IPv4 loopback. Assessment approvals, evidence imports, and audit retention stay in the existing AutoRecon workflows.
+
+### Install and build
+
+Use Python 3.12 or later, Node.js 20.19+ on the 20.x line or Node.js 22.12+, and npm. Select an existing compatible AutoRecon SQLite database in rollback-journal mode. The dashboard distribution includes neither an assessment database nor sample results.
+
+From the repository root in PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dashboard]"
+npm.cmd --prefix dashboard ci
+npm.cmd --prefix dashboard run build
+```
+
+On Linux use `python3.12 -m venv .venv`, `.venv/bin/python`, and `npm` for the same steps. Install `-r requirements.txt` if you also need the Python test and lint tools.
+
+### Start both local processes
+
+For the built dashboard, start the API and frontend in separate terminals from the repository root. Replace the database path with your existing file.
+
+```powershell
+.\.venv\Scripts\python.exe -m autorecon.dashboard_api --database "C:\path\to\assessment.sqlite3" --frontend-origin http://127.0.0.1:4173
+```
+
+```powershell
+npm.cmd --prefix dashboard run preview
+```
+
+Open [the local dashboard](http://127.0.0.1:4173) and select an assessment. For development, use `npm.cmd --prefix dashboard run dev`, configure the API's frontend origin as `http://127.0.0.1:4172`, and open that address.
+
+The API defaults to `http://127.0.0.1:8765`. If you pass a different `--port`, set `$env:VITE_API_BASE_URL = "http://127.0.0.1:<port>"` in the frontend terminal before running Vite or rebuilding. The production bundle embeds that loopback address in its browser policy.
+
+### Troubleshoot startup
+
+| Symptom | Check |
+|---|---|
+| Backend unavailable | Open `http://127.0.0.1:8765/api/health` or substitute the configured port. Check the backend terminal and retry from the browser. |
+| Missing or unreadable database | Start the API with an existing readable local file and an absolute `--database` path. |
+| Incompatible database | Choose an AutoRecon assessment database with the required schema and rollback journaling. The dashboard rejects malformed and WAL-mode files without repairing or converting them. |
+| Origin or CORS error | Open the exact IPv4 loopback origin passed with `--frontend-origin`. Match the scheme, host, and port. |
+| Port already in use | Stop the process you own or choose a free port. Update the frontend API address or backend origin to match the changed port. |
+| Frontend build fails | Check the Node.js version and rerun `npm ci` from `dashboard` to install the locked dependencies. |
+
+The dashboard is intended for a trusted local workstation. Scope bindings and audit evidence are read-only. CSV export checks assessment and revision on every page and stops when it detects changes. See the [dashboard security design](docs/DASHBOARD_SECURITY.md) and [release checklist](docs/DASHBOARD_TASKS.md#d9-release-checklist).
+
 ## Windows PowerShell
 
 ```powershell

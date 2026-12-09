@@ -59,7 +59,7 @@ export function Overview({ data, days, onDaysChange }: {
           <EvidenceChart counts={data.daily_counts} />
         </Suspense>
       </PreviewPanel>
-      <PreviewPanel title="HTTP response categories" subtitle="The backend can undercount a category with multiple distinct status codes.">
+      <PreviewPanel title="HTTP response categories" subtitle="Recorded HTTP status codes. Observations with no status are excluded.">
         {totals.http_observations === 0 && <p className="chart-empty">No HTTP observations have been recorded.</p>}
         <div className="response-list">
           {statusGroups.map(([label, tone]) => <div className="response-row" key={label}>

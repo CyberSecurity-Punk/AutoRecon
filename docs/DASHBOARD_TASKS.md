@@ -22,7 +22,7 @@ No operational assessment database was found in the checkout. Before testing wit
 | D6 | Add HTTP observations and charts for reported evidence. | Complete |
 | D7 | Connect retained audit events to the selected assessment and pinned scope revision. | Complete |
 | D8 | Add safe local CSV export and responsive refinements. | Complete |
-| D9 | Test security boundaries, integrate, and prepare a localhost-only release. | Pending |
+| D9 | Test security boundaries, integrate, and prepare a localhost-only release. | Complete |
 
 ## Planned verification
 
@@ -115,3 +115,34 @@ Run the local frontend from `dashboard/` with `npm ci` and `npm run dev`, then o
 - [x] Validate counts and identities, recheck multi-page projections, stop on failures or detected changes, and allow cancellation.
 - [x] Quote UTF-8 CSV fields, protect formula-like text, preserve UTC precision, and exclude sensitive and redacted values.
 - [x] Improve compact table guidance, long-value wrapping, touch targets, chart labels, and export focus feedback.
+
+## D9 release checklist
+
+Baseline was clean `main` at `91a8f822606b4567d835d74f928cd4c436061d33`, matching the local `origin/main` tracking ref. The Windows verification environment used Python 3.12.10, SQLite 3.49.1, Node.js 24.20.0, and npm 11.19.0. The installed backend used FastAPI 0.165.2, Starlette 1.10.0, Uvicorn 0.56.0, and Pydantic 2.14.4. The frontend lockfile resolved React 19.3.1, React Router 7.18.7, Recharts 3.11.3, Tailwind CSS 4.3.5, Vite 7.3.8, TypeScript 5.9.3, Vitest 4.1.12, and Playwright 1.65.2.
+
+| Classification | Finding and release check |
+|---|---|
+| Fixed | Overview now adds the counts of distinct exact codes within each status family. Missing statuses still contribute to observation totals and latest outcomes. |
+| Fixed | The production frontend now restricts scripts and connections through a content policy. Local preview disables framing. |
+| Fixed | Date fields expand in the filter layout so they leave table headers and rows accessible while open. |
+| Verified | Backend tests cover exact Host and Origin checks, configured CORS, loopback startup, safe errors, the GET surface, read-only SQLite, denied writes and attachment, and rejected database paths and formats. |
+| Verified | Read-only startup and page checks preserve disposable files. The WAL fixture verifies SHA-256 for the database and its WAL and SHM sidecars. |
+| Verified | CSV checks preserve assessment context, validate record totals and identities, compare exported pages in reverse order, protect formula-like cells, and abort without a partial download. There is no automatic retry. |
+| Verified | npm audit and pip-audit returned no known advisories for the checked dependency versions. pip-audit ran in a disposable environment and checked the installed published Python packages. |
+| Verified | Passed 157 regular Pytest tests and the opt-in production-browser test. The browser switched among three assessments in two scopes and exported 101 filtered records per dataset. SQLite's SHA-256 stayed unchanged. |
+| Verified | Passed 59 Vitest tests, Playwright at 1440, 920, and 390 px, TypeScript, the production build, Ruff, `pip check`, and the npm lockfile install dry run. Checked focus, chart layout, long-value wrapping, and representative contrast pairs. The production output contains the application HTML and three JS/CSS assets. |
+| Known limitation | WAL and incompatible database schemas are rejected. Exports can require retry during concurrent normal writes. A shared read snapshot would be needed to guarantee progress across changing records or consistency during external database replacement. |
+| Known limitation | The dashboard assumes a trusted workstation. Loopback is the network boundary. Python dependency ranges resolve at install time, and frontend dependencies are locked by npm. |
+| Not tested | Linux execution, non-Chromium browsers, and compatibility with operational assessment files. |
+
+Run `python -m pytest -q`, Ruff lint and format checks, and `python -m pip check` in the activated virtual environment. From `dashboard/`, run `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:browser`. Browser tests use Playwright Chromium or the installed Edge channel. The opt-in Windows release test builds the frontend, launches both servers on disposable loopback ports, and checks the SQLite hash after the browser workflow.
+
+```powershell
+$env:AUTORECON_DASHBOARD_LIVE = "1"
+$env:PLAYWRIGHT_CHANNEL = "msedge"
+.\.venv\Scripts\python.exe -m pytest -q -k test_dashboard_live_release
+```
+
+[Local setup and troubleshooting](../README.md#local-assessment-dashboard) · [Dashboard security](DASHBOARD_SECURITY.md)
+
+The Windows local release candidate passed verification. The release commit and any tag or push remain pending.
