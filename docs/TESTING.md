@@ -16,7 +16,7 @@ After adding HTTP evidence import, 137 offline tests passed. The HTTP import fix
 | `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
 | `tests/test_scope_review.py` | Scope approval, immutable revisions, reassessment, expiry, domain and network boundaries, offline DNS and peer evidence, redirects, audit redaction, and retention rollback. |
 | `tests/test_hostname_import.py` | Scope and base-domain matching, lookalikes, pinned revisions, duplicate provenance, expiry and write-error rollback, file limits, and a read-only CLI dry run. |
-| `tests/test_http_observation_import.py` | Reported HTTP statuses and reachability, accepted-hostname restrictions, scope and peer decisions, redacted persistence, and offline CLI behavior. |
+| `tests/test_http_observation_import.py` | Reported HTTP statuses and reachability, accepted-hostname restrictions, scope and peer decisions, redacted persistence, offline CLI behavior, and a fresh-interpreter check for import-time network and process activity. |
 
 Run these checks with the project virtual environment active.
 

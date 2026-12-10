@@ -33,6 +33,8 @@
 
 ## Phase 5
 
+See the [implementation audit](docs/PHASE_5_AUDIT.md) for the offline coverage and open live requirements.
+
 - [x] Import supplied HTTP observations under the pinned scope and require earlier hostname acceptance.
 - [x] Verify supplied address evidence and commit observations with redacted audit decisions.
 - [ ] Live probing and transport enforcement remain pending.
