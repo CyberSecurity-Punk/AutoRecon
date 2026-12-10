@@ -1,10 +1,17 @@
 import json
+import os
+import socket
 import sqlite3
-from contextlib import closing
+import subprocess
+import sys
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
+from time import monotonic, sleep
 from unittest.mock import Mock
+from urllib.request import ProxyHandler, build_opener
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +22,7 @@ from autorecon.core.scope import DomainRule, ScopeRules
 from autorecon.dashboard_api import main
 from autorecon.dashboard_api.config import DEFAULT_PORT, HOST, DashboardConfig
 from autorecon.dashboard_api.database import ReadOnlyDatabase
+from autorecon.dashboard_api.schemas import utc_text
 from autorecon.storage.scope_review import RevisionReason, ScopeReview
 
 BASE = f"http://{HOST}:{DEFAULT_PORT}"
@@ -182,13 +190,40 @@ def test_missing_wal_and_incompatible_databases_are_not_changed(tmp_path: Path) 
 
     wal = tmp_path / "wal.sqlite3"
     ScopeReview(wal)
-    with closing(sqlite3.connect(wal)) as conn, conn:
+    with closing(sqlite3.connect(wal)) as conn:
         assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
-    before = sorted(tmp_path.iterdir())
-    wal_before = wal.read_bytes()
-    with make_client(wal) as client:
-        assert client.get("/api/health").json()["database_status"] == "incompatible"
-    assert sorted(tmp_path.iterdir()) == before and wal.read_bytes() == wal_before
+        conn.execute("CREATE TABLE wal_marker (id)")
+        files = [wal, Path(f"{wal}-wal"), Path(f"{wal}-shm")]
+        before = [sha256(file.read_bytes()).digest() for file in files]
+        with make_client(wal) as client:
+            assert client.get("/api/health").json()["database_status"] == "incompatible"
+        assert [sha256(file.read_bytes()).digest() for file in files] == before
+
+
+def test_malformed_and_unreadable_paths_are_redacted(
+    evidence: Evidence, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    malformed = tmp_path / "malformed-private.sqlite3"
+    content = b"invalid sqlite contents"
+    malformed.write_bytes(content)
+    with make_client(malformed) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 503
+        assert health.json()["database_status"] == "incompatible"
+        assert malformed.name not in health.text
+    assert malformed.read_bytes() == content
+    with make_client(tmp_path) as client:
+        assert client.get("/api/health").json()["database_status"] == "unavailable"
+
+    original = evidence.path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", Mock(side_effect=PermissionError("private assessment path")))
+        with make_client(evidence.path) as client:
+            result = client.get("/api/assessments")
+            assert result.status_code == 503
+            assert result.json()["error"]["code"] == "unavailable"
+            assert "private" not in result.text
+    assert evidence.path.read_bytes() == original
 
 
 def test_reader_rejects_writes_attach_and_unsafe_pragmas(
@@ -210,6 +245,8 @@ def test_reader_rejects_writes_attach_and_unsafe_pragmas(
             with pytest.raises(sqlite3.DatabaseError):
                 conn.execute(sql, params)
         conn.set_authorizer(None)
+        assert conn.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert conn.execute("PRAGMA trusted_schema").fetchone()[0] == 0
         conn.execute("PRAGMA query_only=OFF")
         with pytest.raises(sqlite3.OperationalError) as write_failure:
             conn.execute("DELETE FROM audit_events")
@@ -256,6 +293,216 @@ def test_assessments_and_overview_use_pinned_scope_and_real_counts(evidence: Evi
         other = client.get(url(evidence.second, "overview")).json()
         assert [row["revision"] for row in other["scope"]["history"]] == [2, 1]
         assert other["http_response_counts"]["2xx"] == 1
+
+
+def test_status_families_sum_exact_codes_and_keep_latest_endpoint_outcomes(
+    evidence: Evidence,
+) -> None:
+    timestamp = evidence.now.isoformat(timespec="microseconds")
+    with closing(sqlite3.connect(evidence.path)) as conn, conn:
+        conn.executemany(
+            """INSERT INTO http_observations
+               (assessment_id, hostname, scheme, port, outcome, http_status,
+                observed_at, imported_at, source, metadata)
+               VALUES (?, ?, 'https', 443, ?, ?, ?, ?, 'fixture', '{}')""",
+            [
+                (str(evidence.first), SHARED, outcome, status, timestamp, timestamp)
+                for outcome, status in (
+                    ("reachable", 401),
+                    ("reachable", 403),
+                    ("reachable", 500),
+                    ("failed", None),
+                )
+            ],
+        )
+    with make_client(evidence.path) as client:
+        overview = client.get(url(evidence.first, "overview")).json()
+        assert overview["revision"] == 1
+        assert overview["http_response_counts"] == {
+            "1xx": 0,
+            "2xx": 0,
+            "3xx": 0,
+            "4xx": 3,
+            "5xx": 2,
+        }
+        assert overview["totals"]["http_observations"] == 7
+        assert overview["endpoint_outcomes"] == {"reachable": 0, "unreachable": 1, "failed": 1}
+        observations = client.get(url(evidence.first, "observations")).json()
+        assert sorted(
+            row["http_status"] for row in observations["items"] if row["http_status"]
+        ) == [401, 403, 403, 500, 503]
+        other = client.get(url(evidence.second, "overview")).json()
+        assert other["revision"] == 2 and other["totals"]["http_observations"] == 1
+        assert other["http_response_counts"] == dict.fromkeys(("1xx", "3xx", "4xx", "5xx"), 0) | {
+            "2xx": 1
+        }
+        assert other["endpoint_outcomes"] == {"reachable": 1, "unreachable": 0, "failed": 0}
+
+    with closing(sqlite3.connect(evidence.path)) as conn, conn:
+        conn.execute(
+            "DELETE FROM http_observations WHERE assessment_id = ?", (str(evidence.first),)
+        )
+    with make_client(evidence.path) as client:
+        empty = client.get(url(evidence.first, "overview")).json()
+        assert empty["totals"]["http_observations"] == 0
+        assert not any(empty["http_response_counts"].values())
+        assert not any(empty["endpoint_outcomes"].values())
+
+
+def _seed_browser_evidence(evidence: Evidence) -> UUID:
+    store = ScopeReview(evidence.path)
+    owner = uuid4()
+    scope = store.approve(
+        owner,
+        ScopeRules(domains=(DomainRule(name="example.test", include_subdomains=True),)),
+        acknowledged=True,
+        expires_at=evidence.now + timedelta(days=1),
+    )
+    third = store.open_assessment(scope.scope_id, owner, revision=1, acknowledged=True)
+    store.import_hostnames(
+        third, "example.test", (SHARED, "only-third.example.test"), source="third"
+    )
+    timestamp = utc_text(evidence.now)
+    first, scope_id = str(evidence.first), str(evidence.scope)
+    names = [f"release-{number:03}.example.test" for number in range(101)]
+    with closing(sqlite3.connect(evidence.path)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.executemany(
+            "INSERT INTO hostname_findings VALUES (?, ?, ?)",
+            [(first, name, timestamp) for name in names],
+        )
+        conn.executemany(
+            "INSERT INTO hostname_observations VALUES (?, ?, 'release', ?, ?)",
+            [(first, name, name, timestamp) for name in names],
+        )
+        conn.executemany(
+            """INSERT INTO http_observations
+               (assessment_id, hostname, scheme, port, outcome, http_status,
+                observed_at, imported_at, source, metadata)
+               VALUES (?, ?, 'https', 443, 'reachable', ?, ?, ?, 'release', ?)""",
+            [
+                (
+                    first,
+                    names[0],
+                    500 if index == 0 else 503,
+                    timestamp,
+                    timestamp,
+                    json.dumps({"title": SECRET, "server": SECRET, "response_time_ms": 12.5}),
+                )
+                for index in range(101)
+            ],
+        )
+        conn.executemany(
+            """INSERT INTO audit_events
+               (occurred_at, kind, scope_id, revision, assessment_id, allowed, reason)
+               VALUES (?, 'peer', ?, 1, ?, 0, 'peer_mismatch')""",
+            [(timestamp, scope_id, first)] * 101,
+        )
+        conn.executemany(
+            """INSERT INTO audit_events
+               (occurred_at, kind, scope_id, revision, assessment_id, allowed, reason)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (timestamp, "target", str(scope.scope_id), 1, str(third), 0, "invalid_target"),
+                (timestamp, "target", str(scope.scope_id), 1, first, 0, "unapproved_origin"),
+                (timestamp, "target", scope_id, 2, first, 0, "unapproved_destination"),
+                (timestamp, SECRET, scope_id, 1, first, None, SECRET),
+            ],
+        )
+    return third
+
+
+def _listener_ports() -> tuple[int, int]:
+    with socket.socket() as api, socket.socket() as browser:
+        api.bind((HOST, 0))
+        browser.bind((HOST, 0))
+        return api.getsockname()[1], browser.getsockname()[1]
+
+
+def _serve_for_test(
+    stack: ExitStack, command: list[str], ready_url: str, cwd: Path, env: dict[str, str]
+) -> None:
+    process = subprocess.Popen(command, cwd=cwd, env=env)
+
+    def stop() -> None:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=10)
+
+    stack.callback(stop)
+    opener = build_opener(ProxyHandler({}))
+    deadline = monotonic() + 25
+    while process.poll() is None and monotonic() < deadline:
+        try:
+            with opener.open(ready_url, timeout=1) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            sleep(0.2)
+    pytest.fail(f"Local release test service could not start at {ready_url}")
+
+
+@pytest.mark.skipif(
+    os.environ.get("AUTORECON_DASHBOARD_LIVE") != "1",
+    reason="Set AUTORECON_DASHBOARD_LIVE=1 to launch the production build and a local browser",
+)
+def test_dashboard_live_release(evidence: Evidence, tmp_path: Path) -> None:
+    third = _seed_browser_evidence(evidence)
+    db_hash = sha256(evidence.path.read_bytes()).digest()
+    api_port, frontend_port = _listener_ports()
+    api, frontend = (f"http://{HOST}:{port}" for port in (api_port, frontend_port))
+    repository = Path(__file__).resolve().parents[1]
+    dashboard = repository / "dashboard"
+    bundle = tmp_path / "dist"
+    env = dict(os.environ, VITE_API_BASE_URL=api)
+    vite = ["node", "node_modules/vite/bin/vite.js"]
+    subprocess.run([*vite, "build", "--outDir", str(bundle)], cwd=dashboard, env=env, check=True)
+    with ExitStack() as stack:
+        _serve_for_test(
+            stack,
+            [
+                sys.executable,
+                "-m",
+                "autorecon.dashboard_api",
+                "--database",
+                str(evidence.path),
+                "--port",
+                str(api_port),
+                "--frontend-origin",
+                frontend,
+            ],
+            f"{api}/api/health",
+            repository,
+            env,
+        )
+        _serve_for_test(
+            stack,
+            [*vite, "preview", "--outDir", str(bundle), "--port", str(frontend_port)],
+            frontend,
+            dashboard,
+            env,
+        )
+        subprocess.run(
+            [
+                "node",
+                "tests/liveWorkflow.mjs",
+                frontend,
+                api,
+                str(evidence.first),
+                str(evidence.second),
+                str(third),
+            ],
+            cwd=dashboard,
+            env=env,
+            check=True,
+            timeout=120,
+        )
+    assert sha256(evidence.path.read_bytes()).digest() == db_hash
+    assert not list(evidence.path.parent.glob(f"{evidence.path.name}-*"))
 
 
 def test_hostnames_filter_page_and_detail_with_assessment_isolation(evidence: Evidence) -> None:
