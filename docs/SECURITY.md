@@ -41,4 +41,10 @@ AutoRecon currently supports offline review of supplied DNS and connected-peer e
 
 An offline allow decision applies only to the evidence supplied. It does not prove how an address was resolved, how a connection was established, or that DNS rebinding was prevented.
 
+The `ports` command checks target syntax offline. Its dry run additionally requires explicit acknowledgement and an existing assessment with an active approval. The check uses the pinned revision, including its exclusions, and writes no port evidence or audit rows. Hostname validation checks the approved domain rules without resolving the name. See the [Phase 6 audit](PHASE_6_AUDIT.md).
+
+The `ports import` command requires operator acknowledgement, an existing assessment, and an active approval. Each record must name that assessment and pinned revision and match the approved scope after exclusions. An optional command target restricts the import further. Hostnames are checked against scope rules without DNS resolution. Port states remain externally reported claims.
+
+The importer reads bounded local JSON Lines and accepts short labels for provenance. It treats evidence references as opaque identifiers and never opens their referenced artifacts. Rejected input stays out of evidence storage. Audit events retain stable codes and the selected assessment binding without raw targets, source labels, references, or record bodies. Dry runs require rollback-journal SQLite and leave the database and audit unchanged. See the [Phase 6B format and limitations](PHASE_6B_AUDIT.md).
+
 See [testing](TESTING.md) for offline policy acceptance fixtures and the [database design](DATABASE.md) for stored fields.

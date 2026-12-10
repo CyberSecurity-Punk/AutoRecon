@@ -10,13 +10,15 @@ After adding HTTP evidence import, 137 offline tests passed. The HTTP import fix
 
 | Test suite | Current coverage |
 |---|---|
-| `tests/test_cli.py` | Startup, help, version, command registration, exit codes, argument errors, redaction, configuration precedence, dry-run behavior, and mocked version checks. |
+| `tests/test_cli.py` | Startup, help, version, command registration, exit codes, argument errors, redaction, configuration precedence, offline port preflight and general dry-run isolation, and mocked version checks. The port dry run covers acknowledgement, expired and unknown assessments, pinned revisions, excluded ranges, and unchanged database bytes. |
 | `tests/test_config.py` | Built-in and YAML defaults, selected files, environment and CLI overrides, validation, and error redaction. |
 | `tests/test_infrastructure.py` | Logging, shared exceptions, unique result directories, and confined paths. |
 | `tests/test_tool_checker.py` | Missing executables, controlled local lookup, mocked version output, timeouts, and failure handling. |
 | `tests/test_scope_review.py` | Scope approval, immutable revisions, reassessment, expiry, domain and network boundaries, offline DNS and peer evidence, redirects, audit redaction, and retention rollback. |
 | `tests/test_hostname_import.py` | Scope and base-domain matching, lookalikes, pinned revisions, duplicate provenance, expiry and write-error rollback, file limits, and a read-only CLI dry run. |
 | `tests/test_http_observation_import.py` | Reported HTTP statuses and reachability, accepted-hostname restrictions, scope and peer decisions, redacted persistence, offline CLI behavior, and a fresh-interpreter check for import-time network and process activity. |
+
+The Phase 6B tests in `tests/test_port_observation_import.py` cover local JSON Lines parsing and limits, explicit acknowledgement, assessment and revision binding, target scope and exclusions, timestamps, duplicate evidence, redacted audit decisions, transaction rollback, dry-run database hashes, and isolation from network and subprocess calls.
 
 Run these checks with the project virtual environment active.
 

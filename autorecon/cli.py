@@ -8,7 +8,7 @@ from typer.core import TyperGroup
 
 from autorecon import __version__
 from autorecon.banner import show_startup
-from autorecon.commands import config, preflight, records
+from autorecon.commands import config, ports, preflight, records
 from autorecon.commands._common import (
     CLIOptions,
     ConfigOption,
@@ -31,7 +31,7 @@ app = typer.Typer(
 app.command("scan")(preflight.scan)
 app.command("subdomains")(subdomains)
 app.command("hosts")(hosts)
-app.command("ports")(preflight.ports)
+app.add_typer(ports.app, name="ports")
 app.command("directories")(preflight.directories)
 app.command("tools")(tools)
 app.add_typer(config.app, name="config")

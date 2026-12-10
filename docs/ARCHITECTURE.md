@@ -18,6 +18,8 @@ flowchart TD
     HostnameImport --> ScopeReview["Pinned scope review and SQLite evidence"]
     Commands --> HTTPImport["Local HTTP observation import"]
     HTTPImport --> ScopeReview
+    Commands --> PortImport["Local port evidence import"]
+    PortImport --> ScopeReview
     Commands --> Tools["Local executable version checks"]
     Commands --> Errors["Exit code and diagnostic presentation"]
 ```
@@ -45,3 +47,13 @@ Evidence comes from the caller or an offline fixture. The review can compare a s
 The CLI reads bounded records from a local UTF-8 file. The scope store loads the assessment's immutable revision, evaluates each normalized hostname, and commits accepted observations with audit decisions in one transaction. Dry-run preflight reads the existing scope database in read-only mode. The local tool checker stays separate from import.
 
 HTTP observation import reuses the read-only assessment preflight and file reader. The store checks that a hostname was previously accepted in the same assessment before reviewing its supplied origin and address evidence. Accepted observations and redacted audit decisions commit together. HTTPX remains a separate version check. There is no HTTP transport, request scheduler, or rate-limiting runtime in this importer.
+
+## Port preflight
+
+The `ports --target` command uses the shared CLI preflight to validate hostname, IP, or CIDR syntax and load local settings. The syntax-only invocation ends with exit code `3` for valid inputs. In dry-run mode, the command opens the existing scope database read-only and delegates the active approval and target check to `ScopeReview`. The command reports the pinned revision on success. The Nmap integration is a separate local version check through `tools`. See the [Phase 6 audit](PHASE_6_AUDIT.md).
+
+## Offline port evidence import
+
+`ports import` uses the shared CLI settings, error handling, and bounded local file reader. The port observation model validates each versioned record. `ScopeReview` checks the active approval, assessment binding, pinned revision, target, and exclusions before the observation can be accepted. An optional command target narrows the import to one in-scope hostname or IP address.
+
+The CLI reports new valid records, duplicates, rejections by reason, and counts by reported port state. The dry run opens SQLite read-only and previews the decisions. A real import stores unique observations and redacted audit decisions in one transaction. See the [Phase 6B format and usage](PHASE_6B_AUDIT.md) and [SQLite model](DATABASE.md#imported-port-evidence).

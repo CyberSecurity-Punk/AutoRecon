@@ -29,6 +29,12 @@ The two tables are added to existing databases when opened for writes. Repeated 
 
 Reimporting a record appends a historical observation. Existing records are preserved. Import and audit writes share one transaction. Rejected records leave audit reasons only. Full URLs and raw DNS and peer evidence are excluded from both the table and the audit log.
 
+## Imported port evidence
+
+`port_observations` stores the assessment UUID, pinned scope revision, canonical hostname or IP, port, protocol, reported state, UTC observation and import times, source label, and optional evidence reference. A foreign key ties each row to the selected assessment and its pinned revision. The table is added to an existing scope database within the first nonempty real port import transaction.
+
+The observation identity includes the assessment and revision, canonical target, port, protocol, state, observation time, source, and evidence reference. Repeated evidence leaves the previous row and its import timestamp intact. Distinct observations append to the history. Accepted rows and redacted audit decisions commit or roll back together. Dry runs use rollback-journal databases and create neither the table nor any records. See the [Phase 6B format](PHASE_6B_AUDIT.md).
+
 ## Proposed general assessment tables and relationships
 
 | Table | Primary key and relationships | Important fields and indexes |

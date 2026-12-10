@@ -1,8 +1,10 @@
 """Validate assessment command inputs offline."""
 
 import ipaddress
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import typer
 from rich.console import Console
@@ -17,8 +19,10 @@ from autorecon.commands._common import (
     unavailable,
     validate_output_directory,
 )
-from autorecon.core.exceptions import TargetValidationError
+from autorecon.core.exceptions import ConfigurationError, TargetValidationError
 from autorecon.core.scope import canonical_domain
+from autorecon.storage.scope_review import ScopeReview
+from autorecon.utils.evidence_file import require_local_file
 
 Target = Annotated[str, typer.Option("--target", help="Target to validate locally.")]
 TargetKind = Literal["host", "address range", "web URL"]
@@ -62,9 +66,45 @@ def hosts(ctx: typer.Context, target: Target) -> None:
     _preview(ctx, target, "host", "Live-host detection")
 
 
-def ports(ctx: typer.Context, target: Target) -> None:
-    """Validate a hostname, IP address, or CIDR for service discovery."""
-    _preview(ctx, target, "address range", "Port scanning")
+def ports(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option(help="Target to validate locally.")] = None,
+    scope_db: Annotated[Path | None, typer.Option(help="Existing scope database.")] = None,
+    assessment_id: Annotated[
+        UUID | None, typer.Option(help="Existing approved assessment UUID.")
+    ] = None,
+    authorized: Annotated[
+        bool, typer.Option(help="Acknowledge authorization for the offline scope check.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option(help="Check target scope offline without recording evidence.")
+    ] = False,
+) -> None:
+    """Validate a hostname, IP address, or CIDR offline."""
+    with command_errors(ctx):
+        if ctx.invoked_subcommand is not None:
+            if target is not None or scope_db is not None or assessment_id is not None:
+                raise ConfigurationError("Place import options after 'ports import'.")
+            if authorized or dry_run:
+                raise ConfigurationError("Place import options after 'ports import'.")
+            return
+        if target is None:
+            raise ConfigurationError("--target is required.")
+        _validate_target(target, "address range")
+        command_settings(ctx)
+        if not dry_run:
+            if scope_db is not None or assessment_id is not None or authorized:
+                raise ConfigurationError("Assessment options require --dry-run.")
+            unavailable("Target syntax is valid. Port scanning is unavailable in Phase 2.")
+        if not authorized or assessment_id is None or scope_db is None:
+            raise ConfigurationError(
+                "Dry run requires --authorized, --assessment-id, and --scope-db."
+            )
+        review = ScopeReview(require_local_file(scope_db), read_only=True)
+        revision = review.validate_target(assessment_id, target.strip())
+        Console().print(
+            f"[green]Dry run passed.[/green] Target is in scope under pinned revision {revision}."
+        )
 
 
 def directories(ctx: typer.Context, target: Target) -> None:

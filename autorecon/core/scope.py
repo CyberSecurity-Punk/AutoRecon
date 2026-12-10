@@ -60,6 +60,16 @@ def _address(value: str) -> Address:
     return address
 
 
+def canonical_host(value: str) -> str:
+    """Normalize a single IP address or hostname using offline scope rules."""
+    try:
+        return str(_address(value))
+    except ValueError:
+        if any(char.isspace() or not char.isprintable() for char in value):
+            raise ValueError("Invalid host.") from None
+        return canonical_domain(value)
+
+
 def _network(value: str) -> Network:
     if "%" in value:
         raise ValueError("Scoped IPv6 addresses are unsupported.")

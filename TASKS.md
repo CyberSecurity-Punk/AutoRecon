@@ -39,6 +39,22 @@ See the [implementation audit](docs/PHASE_5_AUDIT.md) for the offline coverage a
 - [x] Verify supplied address evidence and commit observations with redacted audit decisions.
 - [ ] Live probing and transport enforcement remain pending.
 
+## Phase 6
+
+See the [implementation audit](docs/PHASE_6_AUDIT.md) for verified preflight behavior and outstanding requirements.
+
+- [x] Verify offline isolation for the existing `ports` syntax check and general dry run.
+- [x] Add a read-only `ports --dry-run` that checks authorization, the approval window, and the target against the pinned assessment revision.
+- [ ] Port selection, authorized TCP execution, and live scan result persistence remain pending.
+
+## Phase 6B
+
+See the [offline port evidence audit](docs/PHASE_6B_AUDIT.md) for the import format, CLI, and storage rules.
+
+- [x] Validate versioned local JSON Lines against an active assessment and its pinned scope.
+- [x] Preview validation outcomes without writing evidence or audit events.
+- [x] Persist unique reported observations and redacted audit decisions in one transaction.
+
 ## Pending
 
 - [ ] Reconcile the scaffold against the Phase 0 specifications when those files are available.
