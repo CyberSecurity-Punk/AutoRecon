@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
@@ -247,3 +249,31 @@ def test_hosts_dry_run_imports_no_network_evidence_and_writes_only_on_import(
     assert len(review.http_observations(assessment_id)) == 1
     assert review.audit_events()[-1].reason == "invalid_http_observation"
     network.assert_not_called()
+
+
+def test_host_observation_modules_import_without_network_or_processes() -> None:
+    script = """
+import importlib
+import sys
+
+attempts = []
+
+def forbid_side_effect(event, args):
+    if event.startswith(('socket.', 'subprocess.')) or event in {
+        'os.system', 'os.spawn', 'os.posix_spawn', 'os.exec', 'os.startfile',
+    }:
+        attempts.append(event)
+        raise AssertionError(event)
+
+sys.addaudithook(forbid_side_effect)
+importlib.import_module('autorecon.modules.hosts.service')
+importlib.import_module('autorecon.commands.hosts')
+assert not attempts, attempts
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr

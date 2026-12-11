@@ -60,6 +60,16 @@ def _address(value: str) -> Address:
     return address
 
 
+def canonical_host(value: str) -> str:
+    """Normalize a single IP address or hostname using offline scope rules."""
+    try:
+        return str(_address(value))
+    except ValueError:
+        if any(char.isspace() or not char.isprintable() for char in value):
+            raise ValueError("Invalid host.") from None
+        return canonical_domain(value)
+
+
 def _network(value: str) -> Network:
     if "%" in value:
         raise ValueError("Scoped IPv6 addresses are unsupported.")
@@ -120,6 +130,12 @@ def _origin(value: str) -> _Origin:
             raise ValueError("Ambiguous web hostname.") from None
         host = canonical_domain(parts.hostname)
     return _Origin(parts.scheme, host, port or (443 if parts.scheme == "https" else 80))
+
+
+def canonical_web_origin(value: str) -> tuple[str, str]:
+    """Return the canonical HTTP(S) origin and its host for offline evidence."""
+    origin = _origin(value)
+    return str(origin), origin.host
 
 
 class DomainRule(BaseModel):

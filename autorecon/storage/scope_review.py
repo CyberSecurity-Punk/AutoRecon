@@ -1,6 +1,7 @@
 """Persist scope approvals and audit decisions on supplied evidence."""
 
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -16,7 +17,20 @@ from autorecon.core.exceptions import (
     StorageError,
     TargetValidationError,
 )
-from autorecon.core.scope import Decision, DNSFailure, ScopePolicy, ScopeRules, canonical_domain
+from autorecon.core.scope import (
+    Decision,
+    DNSFailure,
+    ScopePolicy,
+    ScopeRules,
+    canonical_domain,
+    canonical_host,
+)
+from autorecon.models.directory_observations import (
+    MAX_DIRECTORY_RECORDS,
+    DirectoryImportSummary,
+    DirectoryObservation,
+    parse_directory_observation,
+)
 from autorecon.models.hostnames import (
     DEFAULT_MAX_ACCEPTED,
     MAX_HOSTNAME_ROWS,
@@ -31,7 +45,20 @@ from autorecon.models.http_observations import (
     HTTPObservation,
     StoredHTTPObservation,
 )
+from autorecon.models.port_observations import (
+    MAX_PORT_RECORDS,
+    PortImportSummary,
+    PortObservation,
+    parse_port_observation,
+)
 from autorecon.modules.hosts.service import parse_http_observation, review_http_observation
+from autorecon.storage.directory_observations import (
+    create_directory_table,
+    directory_location,
+    directory_observation_exists,
+    directory_target,
+    save_directory_observation,
+)
 from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_RETENTION_DAYS = 90
@@ -108,6 +135,24 @@ CREATE INDEX IF NOT EXISTS http_observations_assessment_time
 ON http_observations (assessment_id, observed_at, observation_id);
 """
 
+_PORT_OBSERVATIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS port_observations (
+    observation_id INTEGER PRIMARY KEY,
+    assessment_id TEXT NOT NULL,
+    scope_revision INTEGER NOT NULL,
+    target TEXT NOT NULL,
+    port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+    protocol TEXT NOT NULL CHECK (protocol = 'tcp'),
+    state TEXT NOT NULL CHECK (state IN ('open', 'closed', 'filtered', 'unknown')),
+    observed_at TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    evidence_ref TEXT,
+    FOREIGN KEY (assessment_id, scope_revision)
+        REFERENCES scope_assessments (assessment_id, revision)
+)
+"""
+
 
 class RevisionReason(StrEnum):
     """Recorded reasons for an operator-approved revision."""
@@ -153,6 +198,21 @@ def _timestamp(value: datetime) -> str:
     return value.isoformat(timespec="microseconds")
 
 
+def _require_active_approval(revision: ScopeRevision, now: datetime) -> None:
+    if not revision.acknowledged or not revision.approved_at <= now < revision.expires_at:
+        raise AuthorizationError("An active, acknowledged scope revision is required.")
+
+
+def _port_target(target: str, policy: ScopePolicy) -> str:
+    try:
+        normalized = canonical_host(target)
+    except ValueError:
+        raise TargetValidationError("Supply a single hostname or IP address.") from None
+    if not policy.target(normalized).allowed:
+        raise ScopeViolationError("The target is outside approved scope.")
+    return normalized
+
+
 class ScopeReview:
     """Store versioned approval and review offline evidence for an assessment."""
 
@@ -163,6 +223,7 @@ class ScopeReview:
         retention_days: int = DEFAULT_RETENTION_DAYS,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         read_only: bool = False,
+        initialize: bool = True,
     ) -> None:
         if type(retention_days) is not int or retention_days <= 0:
             raise ValueError("Audit retention must be a positive integer number of days.")
@@ -170,7 +231,7 @@ class ScopeReview:
         self._retention = timedelta(days=retention_days)
         self._clock = clock
         self._read_only = read_only
-        if not read_only:
+        if initialize and not read_only:
             with self._connection() as connection:
                 connection.executescript(_SCHEMA)
 
@@ -267,6 +328,18 @@ class ScopeReview:
 
     def review_target(self, assessment_id: UUID, target: str) -> Decision:
         return self._review(assessment_id, "target", lambda policy: policy.target(target))
+
+    def validate_target(self, assessment_id: UUID, target: str) -> int:
+        """Validate target scope offline and return the pinned revision number."""
+        with self._connection() as connection:
+            revision = self._assessment_revision(connection, assessment_id)
+            _require_active_approval(revision, _utc(self._clock()))
+            decision = ScopePolicy(revision.rules).target(target)
+            if decision.reason == "invalid_target":
+                raise TargetValidationError("Supply a valid target.")
+            if not decision.allowed:
+                raise ScopeViolationError("The target is outside approved scope.")
+            return revision.revision
 
     def review_dns(
         self,
@@ -449,6 +522,267 @@ class ScopeReview:
             counts["failed"],
         )
 
+    def import_port_observations(
+        self,
+        assessment_id: UUID,
+        records: Sequence[str],
+        *,
+        target: str | None = None,
+        dry_run: bool = False,
+    ) -> PortImportSummary:
+        """Review supplied port evidence and atomically save unique records and decisions."""
+        if isinstance(records, (str, bytes)) or len(records) > MAX_PORT_RECORDS:
+            raise ConfigurationError(f"Supply a sequence of at most {MAX_PORT_RECORDS} records.")
+        accepted = 0
+        duplicates = 0
+        state_counts: Counter[str] = Counter()
+        rejection_reasons: Counter[str] = Counter()
+        sources: set[str] = set()
+        seen: set[PortObservation] = set()
+        with self._observation_import(assessment_id, dry_run) as (connection, revision, now):
+            policy = ScopePolicy(revision.rules)
+            expected_target = _port_target(target, policy) if target is not None else None
+            if records and not dry_run:
+                self._create_port_observations_table(connection)
+            has_table = self._has_table(connection, "port_observations")
+
+            for raw in records:
+                item, reason = parse_port_observation(raw)
+                if item is not None:
+                    item, reason = self._validate_port_record(
+                        item, assessment_id, revision, policy, now, expected_target
+                    )
+                if item is None:
+                    assert reason is not None
+                    rejection_reasons[reason] += 1
+                else:
+                    sources.add(item.source)
+                    if item in seen or (has_table and self._has_port_observation(connection, item)):
+                        reason = "duplicate_port_observation"
+                        duplicates += 1
+                    else:
+                        reason = "port_observation_accepted"
+                        seen.add(item)
+                        if not dry_run:
+                            self._save_port_observation(connection, item, now)
+                        accepted += 1
+                        state_counts[item.state] += 1
+                if not dry_run:
+                    self._event(
+                        connection,
+                        now,
+                        "port_import",
+                        reason,
+                        revision,
+                        assessment_id=assessment_id,
+                        allowed=item is not None,
+                    )
+        return PortImportSummary(
+            assessment_id=assessment_id,
+            scope_revision=revision.revision,
+            received=len(records),
+            accepted=accepted,
+            rejected=rejection_reasons.total(),
+            duplicates=duplicates,
+            state_counts=dict(state_counts),
+            rejection_reasons=dict(rejection_reasons),
+            sources=tuple(sorted(sources)),
+        )
+
+    def import_directory_observations(
+        self,
+        assessment_id: UUID,
+        records: Sequence[str],
+        *,
+        target: str | None = None,
+        dry_run: bool = False,
+    ) -> DirectoryImportSummary:
+        """Review and optionally store supplied directory observations and scoped audit."""
+        if isinstance(records, (str, bytes)) or len(records) > MAX_DIRECTORY_RECORDS:
+            raise ConfigurationError(
+                f"Supply a sequence of at most {MAX_DIRECTORY_RECORDS} records."
+            )
+        classifications: Counter[str] = Counter()
+        rejections: Counter[str] = Counter()
+        sources: set[str] = set()
+        seen: set[DirectoryObservation] = set()
+        duplicates = 0
+        with self._observation_import(assessment_id, dry_run) as (connection, revision, now):
+            policy = ScopePolicy(revision.rules)
+            restriction = directory_target(target, policy) if target is not None else None
+            if records and not dry_run:
+                self._create_assessment_binding_index(connection)
+                create_directory_table(connection)
+            has_table = self._has_table(connection, "directory_observations")
+
+            for raw in records:
+                item, reason = parse_directory_observation(raw)
+                location = None
+                if item is not None:
+                    if item.assessment_id != assessment_id:
+                        reason = "assessment_mismatch"
+                    elif item.scope_revision != revision.revision:
+                        reason = "scope_revision_mismatch"
+                    elif not revision.approved_at <= item.observed_at <= now:
+                        reason = "observation_outside_approval"
+                    else:
+                        location, reason = directory_location(item, policy, restriction)
+
+                allowed = item is not None and location is not None
+                assert reason is not None
+                if item is None or location is None:
+                    rejections[reason] += 1
+                else:
+                    sources.add(item.source)
+                    if item in seen or (
+                        has_table and directory_observation_exists(connection, item)
+                    ):
+                        reason = "duplicate_directory_observation"
+                        duplicates += 1
+                    else:
+                        seen.add(item)
+                        classifications[item.reported_classification] += 1
+                        if not dry_run:
+                            save_directory_observation(connection, item, location, _timestamp(now))
+                if not dry_run:
+                    self._event(
+                        connection,
+                        now,
+                        "directory_import",
+                        reason,
+                        revision,
+                        assessment_id=assessment_id,
+                        allowed=allowed,
+                    )
+
+        return DirectoryImportSummary(
+            assessment_id=assessment_id,
+            scope_revision=revision.revision,
+            received=len(records),
+            accepted=classifications.total(),
+            rejected=rejections.total(),
+            duplicates=duplicates,
+            classification_counts=dict(classifications),
+            rejection_reasons=dict(rejections),
+            sources=tuple(sorted(sources)),
+        )
+
+    @contextmanager
+    def _observation_import(
+        self, assessment_id: UUID, dry_run: bool
+    ) -> Iterator[tuple[sqlite3.Connection, ScopeRevision, datetime]]:
+        if dry_run:
+            self._require_rollback_journal()
+        with self._connection(write=not dry_run, read_only=dry_run) as connection:
+            if dry_run:
+                connection.execute("BEGIN")
+            revision = self._assessment_revision(connection, assessment_id)
+            now = _utc(self._clock())
+            _require_active_approval(revision, now)
+            yield connection, revision, now
+            if not dry_run and _utc(self._clock()) >= revision.expires_at:
+                raise AuthorizationError("The assessment approval expired during import.")
+
+    @staticmethod
+    def _has_table(connection: sqlite3.Connection, name: str) -> bool:
+        return (
+            connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+            ).fetchone()
+            is not None
+        )
+
+    @staticmethod
+    def _validate_port_record(
+        item: PortObservation,
+        assessment_id: UUID,
+        revision: ScopeRevision,
+        policy: ScopePolicy,
+        now: datetime,
+        expected_target: str | None,
+    ) -> tuple[PortObservation | None, str | None]:
+        if item.assessment_id != assessment_id:
+            return None, "assessment_mismatch"
+        if item.scope_revision != revision.revision:
+            return None, "scope_revision_mismatch"
+        try:
+            target = _port_target(item.target, policy)
+        except TargetValidationError:
+            return None, "invalid_target"
+        except ScopeViolationError:
+            return None, "outside_scope"
+        if expected_target is not None and target != expected_target:
+            return None, "target_mismatch"
+        if not revision.approved_at <= item.observed_at <= now:
+            return None, "observation_outside_approval"
+        return item.model_copy(update={"target": target}), None
+
+    @staticmethod
+    def _create_assessment_binding_index(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS scope_assessments_port_binding "
+            "ON scope_assessments (assessment_id, revision)"
+        )
+
+    @classmethod
+    def _create_port_observations_table(cls, connection: sqlite3.Connection) -> None:
+        cls._create_assessment_binding_index(connection)
+        connection.execute(_PORT_OBSERVATIONS_SCHEMA)
+        connection.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS port_observations_identity ON port_observations
+            (assessment_id, scope_revision, target, port, protocol, state, observed_at, source,
+             COALESCE(evidence_ref, ''))"""
+        )
+
+    @staticmethod
+    def _port_record_values(item: PortObservation) -> tuple[str, int, str, int, str, str, str, str]:
+        return (
+            str(item.assessment_id),
+            item.scope_revision,
+            item.target,
+            item.port,
+            item.protocol,
+            item.state,
+            _timestamp(item.observed_at),
+            item.source,
+        )
+
+    @classmethod
+    def _has_port_observation(cls, connection: sqlite3.Connection, item: PortObservation) -> bool:
+        return (
+            connection.execute(
+                """SELECT 1 FROM port_observations
+            WHERE assessment_id = ? AND scope_revision = ? AND target = ? AND port = ?
+                AND protocol = ? AND state = ? AND observed_at = ? AND source = ?
+                AND COALESCE(evidence_ref, '') = ?""",
+                (*cls._port_record_values(item), item.evidence_ref or ""),
+            ).fetchone()
+            is not None
+        )
+
+    @classmethod
+    def _save_port_observation(
+        cls, connection: sqlite3.Connection, item: PortObservation, now: datetime
+    ) -> None:
+        connection.execute(
+            """INSERT INTO port_observations
+            (assessment_id, scope_revision, target, port, protocol, state, observed_at, source,
+             evidence_ref, imported_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (*cls._port_record_values(item), item.evidence_ref, _timestamp(now)),
+        )
+
+    def _require_rollback_journal(self) -> None:
+        try:
+            with self._path.open("rb") as stream:
+                header = stream.read(20)
+        except OSError:
+            raise StorageError("The scope review database could not be read.") from None
+        if not header.startswith(b"SQLite format 3\x00") or header[18:20] != b"\x01\x01":
+            raise StorageError(
+                "Evidence import dry run requires a rollback-journal SQLite database."
+            )
+
     @staticmethod
     def _save_http_observation(
         connection: sqlite3.Connection,
@@ -516,8 +850,7 @@ class ScopeReview:
     def _hostname_policy(
         revision: ScopeRevision, parent: str, now: datetime
     ) -> tuple[str, ScopePolicy]:
-        if not revision.acknowledged or not revision.approved_at <= now < revision.expires_at:
-            raise AuthorizationError("An active, acknowledged scope revision is required.")
+        _require_active_approval(revision, now)
         try:
             normalized = canonical_domain(parent)
         except ValueError:
@@ -607,12 +940,15 @@ class ScopeReview:
             return removed
 
     @contextmanager
-    def _connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-        if write and self._read_only:
+    def _connection(
+        self, *, write: bool = False, read_only: bool = False
+    ) -> Iterator[sqlite3.Connection]:
+        read_only = self._read_only or read_only
+        if write and read_only:
             raise StorageError("The scope review database is open for read-only use.")
-        database = f"{self._path.as_uri()}?mode=ro" if self._read_only else str(self._path)
+        database = f"{self._path.as_uri()}?mode=ro" if read_only else str(self._path)
         try:
-            with closing(sqlite3.connect(database, uri=self._read_only)) as connection, connection:
+            with closing(sqlite3.connect(database, uri=read_only)) as connection, connection:
                 connection.row_factory = sqlite3.Row
                 connection.execute("PRAGMA foreign_keys = ON")
                 if write:

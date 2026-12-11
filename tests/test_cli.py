@@ -1,8 +1,10 @@
 import logging
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from typer.testing import CliRunner
@@ -10,7 +12,9 @@ from typer.testing import CliRunner
 from autorecon import __version__
 from autorecon.cli import app
 from autorecon.core.exceptions import ExternalToolError
+from autorecon.core.scope import DomainRule, ScopeRules
 from autorecon.integrations.tool_checker import ToolResult
+from autorecon.storage.scope_review import RevisionReason, ScopeReview
 
 runner = CliRunner()
 
@@ -30,6 +34,22 @@ def isolated_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[No
         handler.close()
     logger.setLevel(logging.NOTSET)
     logger.propagate = True
+
+
+@pytest.fixture
+def blocked_target_activity(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    activity = Mock(side_effect=AssertionError("offline command attempted network or process I/O"))
+    for name in (
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.create_connection",
+        "socket.socket.connect",
+        "socket.socket.connect_ex",
+        "subprocess.run",
+        "subprocess.Popen",
+    ):
+        monkeypatch.setattr(name, activity)
+    return activity
 
 
 def test_startup_shows_banner_and_initializes_local_directories(tmp_path: Path) -> None:
@@ -101,6 +121,117 @@ def test_reserved_commands_report_unavailable(args: list[str], message: str) -> 
     result = runner.invoke(app, args)
     assert result.exit_code == 3, result.output
     assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("target", "exit_code", "message"),
+    [
+        ("example.test", 3, "Port scanning is unavailable"),
+        ("192.0.2.1", 3, "Port scanning is unavailable"),
+        ("2001:db8::/32", 3, "Port scanning is unavailable"),
+        ("192.0.2.1/24", 2, "Invalid --target"),
+    ],
+)
+def test_ports_preflight_has_no_network_process_or_file_activity(
+    target: str, exit_code: int, message: str, tmp_path: Path, blocked_target_activity: Mock
+) -> None:
+    result = runner.invoke(app, ["ports", "--target", target])
+
+    assert result.exit_code == exit_code, result.output
+    assert message in result.stderr
+    blocked_target_activity.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_ports_dry_run_checks_pinned_scope_without_writing(
+    tmp_path: Path, blocked_target_activity: Mock
+) -> None:
+    database = tmp_path / "scope.sqlite3"
+    review = ScopeReview(database)
+    operator = uuid4()
+    expires_at = datetime.now(UTC) + timedelta(days=1)
+    scope = review.approve(
+        operator,
+        ScopeRules(
+            domains=(DomainRule(name="example.test", include_subdomains=True),),
+            networks=("192.0.2.0/24", "2001:db8::/32"),
+            excluded_networks=("192.0.2.128/25",),
+        ),
+        acknowledged=True,
+        expires_at=expires_at,
+    )
+    original = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+    revised = review.revise(
+        scope.scope_id,
+        operator,
+        ScopeRules(networks=("198.51.100.0/24",)),
+        previous_revision=1,
+        acknowledged=True,
+        expires_at=expires_at,
+        reason=RevisionReason.SCOPE_CHANGED,
+    )
+    later = review.open_assessment(
+        scope.scope_id, operator, revision=revised.revision, acknowledged=True
+    )
+    before = database.read_bytes()
+    args = ["ports", "--scope-db", str(database), "--dry-run"]
+
+    for assessment, target, code, message in (
+        (original, "service.example.test", 0, "pinned revision 1"),
+        (original, "192.0.2.0/25", 0, "pinned revision 1"),
+        (original, "192.0.2.0/24", 1, "outside the approved assessment scope"),
+        (original, "2001:db8::1", 0, "pinned revision 1"),
+        (original, "198.51.100.1", 1, "outside the approved assessment scope"),
+        (later, "198.51.100.1", 0, "pinned revision 2"),
+    ):
+        result = runner.invoke(
+            app, [*args, "--assessment-id", str(assessment), "--target", target, "--authorized"]
+        )
+        assert result.exit_code == code, result.output
+        assert message in result.output
+
+    missing_ack = runner.invoke(
+        app, [*args, "--assessment-id", str(original), "--target", "service.example.test"]
+    )
+    assert missing_ack.exit_code == 2, missing_ack.output
+    assert "Dry run requires --authorized" in missing_ack.output
+    assert database.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [database]
+    blocked_target_activity.assert_not_called()
+
+
+def test_ports_dry_run_rejects_expired_and_unknown_assessments(
+    tmp_path: Path, blocked_target_activity: Mock
+) -> None:
+    database = tmp_path / "scope.sqlite3"
+    now = datetime.now(UTC)
+    review = ScopeReview(database, clock=lambda: now - timedelta(days=2))
+    operator = uuid4()
+    scope = review.approve(
+        operator,
+        ScopeRules(networks=("192.0.2.0/24",)),
+        acknowledged=True,
+        expires_at=now - timedelta(days=1),
+    )
+    expired = review.open_assessment(scope.scope_id, operator, revision=1, acknowledged=True)
+    before = database.read_bytes()
+    args = [
+        "ports",
+        "--scope-db",
+        str(database),
+        "--target",
+        "192.0.2.1",
+        "--authorized",
+        "--dry-run",
+    ]
+
+    for assessment in (expired, uuid4()):
+        result = runner.invoke(app, [*args, "--assessment-id", str(assessment)])
+        assert result.exit_code == 1, result.output
+        assert "Authorization or scope validation failed." in result.output
+
+    assert database.read_bytes() == before
+    blocked_target_activity.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -183,13 +314,11 @@ def test_config_validate_writes_no_output(tmp_path: Path) -> None:
 
 
 def test_dry_run_is_offline_and_preserves_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, blocked_target_activity: Mock
 ) -> None:
     source = tmp_path / "custom.yml"
     original = "max_workers: 6\ndefault_timeout: 8\n"
     source.write_text(original, encoding="utf-8")
-    launch = Mock(side_effect=AssertionError("dry run started an external process"))
-    monkeypatch.setattr("subprocess.run", launch)
     result = runner.invoke(
         app,
         [
@@ -215,7 +344,7 @@ def test_dry_run_is_offline_and_preserves_files(
     assert "Dry run passed" in result.output
     assert "Maximum workers: 9" in result.output
     assert "Timeout: 2.5s" in result.output
-    launch.assert_not_called()
+    blocked_target_activity.assert_not_called()
     assert list(tmp_path.iterdir()) == [source]
     assert source.read_text(encoding="utf-8") == original
 
