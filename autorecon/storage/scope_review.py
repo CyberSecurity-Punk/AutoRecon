@@ -2,8 +2,8 @@
 
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -58,6 +58,11 @@ from autorecon.storage.directory_observations import (
     directory_observation_exists,
     directory_target,
     save_directory_observation,
+)
+from autorecon.utils.evidence_concurrency import (
+    DEFAULT_EVIDENCE_QUEUE,
+    DEFAULT_EVIDENCE_WORKERS,
+    ordered_evidence_map,
 )
 from autorecon.utils.file_manager import resolve_local_path
 
@@ -203,6 +208,17 @@ def _require_active_approval(revision: ScopeRevision, now: datetime) -> None:
         raise AuthorizationError("An active, acknowledged scope revision is required.")
 
 
+def _bounded_batch(records: Iterable[str], limit: int, message: str) -> Iterator[str]:
+    if isinstance(records, (str, bytes)) or (
+        isinstance(records, Sequence) and len(records) > limit
+    ):
+        raise ConfigurationError(message)
+    for index, record in enumerate(records, start=1):
+        if index > limit:
+            raise ConfigurationError(message)
+        yield record
+
+
 def _port_target(target: str, policy: ScopePolicy) -> str:
     try:
         normalized = canonical_host(target)
@@ -231,7 +247,8 @@ class ScopeReview:
         self._retention = timedelta(days=retention_days)
         self._clock = clock
         self._read_only = read_only
-        if initialize and not read_only:
+        self._schema_initialized = initialize and not read_only
+        if self._schema_initialized:
             with self._connection() as connection:
                 connection.executescript(_SCHEMA)
 
@@ -387,26 +404,37 @@ class ScopeReview:
         self,
         assessment_id: UUID,
         parent: str,
-        hostnames: Sequence[str],
+        hostnames: Iterable[str],
         *,
         source: str,
         max_accepted: int = DEFAULT_MAX_ACCEPTED,
+        workers: int = DEFAULT_EVIDENCE_WORKERS,
+        queue_size: int = DEFAULT_EVIDENCE_QUEUE,
     ) -> HostnameImportSummary:
         """Persist scoped hostname evidence and its audit in a single transaction."""
         validate_source_label(source)
         if isinstance(hostnames, (str, bytes)):
             raise ConfigurationError("Supply a sequence of hostname records.")
-        if len(hostnames) > MAX_HOSTNAME_ROWS:
-            raise ConfigurationError(f"Hostname input exceeds {MAX_HOSTNAME_ROWS} records.")
         if type(max_accepted) is not int or not 1 <= max_accepted <= MAX_HOSTNAME_ROWS:
             raise ConfigurationError(f"Maximum accepted must be between 1 and {MAX_HOSTNAME_ROWS}.")
         accepted = rejected = duplicates = 0
-        with self._connection(write=True) as connection:
+        with self._connection(write=True) as connection, ExitStack() as tasks:
             revision = self._assessment_revision(connection, assessment_id)
             now = _utc(self._clock())
             parent, policy = self._hostname_policy(revision, parent, now)
-            for original in hostnames:
-                hostname, reason = self._hostname_decision(parent, original, policy)
+            self._initialize_import_schema(connection)
+            batch = _bounded_batch(
+                hostnames, MAX_HOSTNAME_ROWS, f"Hostname input exceeds {MAX_HOSTNAME_ROWS} records."
+            )
+            results = tasks.enter_context(
+                ordered_evidence_map(
+                    lambda item: (item, self._hostname_decision(parent, item, policy)),
+                    batch,
+                    workers=workers,
+                    queue_size=queue_size,
+                )
+            )
+            for original, (hostname, reason) in results:
                 if hostname is not None:
                     reason = self._save_hostname(
                         connection,
@@ -461,21 +489,34 @@ class ScopeReview:
             )
 
     def import_http_observations(
-        self, assessment_id: UUID, parent: str, records: Sequence[str], *, source: str
+        self,
+        assessment_id: UUID,
+        parent: str,
+        records: Iterable[str],
+        *,
+        source: str,
+        workers: int = DEFAULT_EVIDENCE_WORKERS,
+        queue_size: int = DEFAULT_EVIDENCE_QUEUE,
     ) -> HTTPImportSummary:
         """Review supplied JSON records and append accepted evidence and audit atomically."""
         validate_source_label(source)
-        if isinstance(records, (str, bytes)) or len(records) > MAX_HTTP_RECORDS:
-            raise ConfigurationError(
-                f"Supply a sequence of at most {MAX_HTTP_RECORDS} HTTP records."
-            )
+        batch = _bounded_batch(
+            records,
+            MAX_HTTP_RECORDS,
+            f"Supply a sequence of at most {MAX_HTTP_RECORDS} HTTP records.",
+        )
         counts = {"reachable": 0, "unreachable": 0, "rejected": 0, "failed": 0}
-        with self._connection(write=True) as connection:
+        with self._connection(write=True) as connection, ExitStack() as tasks:
             revision = self._assessment_revision(connection, assessment_id)
             now = _utc(self._clock())
             parent, policy = self._hostname_policy(revision, parent, now)
-            for raw in records:
-                observation = parse_http_observation(raw)
+            self._initialize_import_schema(connection)
+            results = tasks.enter_context(
+                ordered_evidence_map(
+                    parse_http_observation, batch, workers=workers, queue_size=queue_size
+                )
+            )
+            for observation in results:
                 hostname = None
                 reason = "invalid_http_observation"
                 if observation is not None:
@@ -525,29 +566,37 @@ class ScopeReview:
     def import_port_observations(
         self,
         assessment_id: UUID,
-        records: Sequence[str],
+        records: Iterable[str],
         *,
         target: str | None = None,
         dry_run: bool = False,
+        workers: int = DEFAULT_EVIDENCE_WORKERS,
+        queue_size: int = DEFAULT_EVIDENCE_QUEUE,
     ) -> PortImportSummary:
         """Review supplied port evidence and atomically save unique records and decisions."""
-        if isinstance(records, (str, bytes)) or len(records) > MAX_PORT_RECORDS:
-            raise ConfigurationError(f"Supply a sequence of at most {MAX_PORT_RECORDS} records.")
+        batch = _bounded_batch(
+            records, MAX_PORT_RECORDS, f"Supply a sequence of at most {MAX_PORT_RECORDS} records."
+        )
         accepted = 0
         duplicates = 0
         state_counts: Counter[str] = Counter()
         rejection_reasons: Counter[str] = Counter()
         sources: set[str] = set()
         seen: set[PortObservation] = set()
-        with self._observation_import(assessment_id, dry_run) as (connection, revision, now):
+        with (
+            self._observation_import(assessment_id, dry_run) as (connection, revision, now),
+            ordered_evidence_map(
+                parse_port_observation, batch, workers=workers, queue_size=queue_size
+            ) as results,
+        ):
             policy = ScopePolicy(revision.rules)
             expected_target = _port_target(target, policy) if target is not None else None
-            if records and not dry_run:
-                self._create_port_observations_table(connection)
             has_table = self._has_table(connection, "port_observations")
 
-            for raw in records:
-                item, reason = parse_port_observation(raw)
+            for index, (item, reason) in enumerate(results):
+                if index == 0 and not dry_run:
+                    self._create_port_observations_table(connection)
+                    has_table = True
                 if item is not None:
                     item, reason = self._validate_port_record(
                         item, assessment_id, revision, policy, now, expected_target
@@ -562,8 +611,9 @@ class ScopeReview:
                         duplicates += 1
                     else:
                         reason = "port_observation_accepted"
-                        seen.add(item)
-                        if not dry_run:
+                        if dry_run:
+                            seen.add(item)
+                        else:
                             self._save_port_observation(connection, item, now)
                         accepted += 1
                         state_counts[item.state] += 1
@@ -580,7 +630,7 @@ class ScopeReview:
         return PortImportSummary(
             assessment_id=assessment_id,
             scope_revision=revision.revision,
-            received=len(records),
+            received=accepted + duplicates + rejection_reasons.total(),
             accepted=accepted,
             rejected=rejection_reasons.total(),
             duplicates=duplicates,
@@ -592,31 +642,39 @@ class ScopeReview:
     def import_directory_observations(
         self,
         assessment_id: UUID,
-        records: Sequence[str],
+        records: Iterable[str],
         *,
         target: str | None = None,
         dry_run: bool = False,
+        workers: int = DEFAULT_EVIDENCE_WORKERS,
+        queue_size: int = DEFAULT_EVIDENCE_QUEUE,
     ) -> DirectoryImportSummary:
         """Review and optionally store supplied directory observations and scoped audit."""
-        if isinstance(records, (str, bytes)) or len(records) > MAX_DIRECTORY_RECORDS:
-            raise ConfigurationError(
-                f"Supply a sequence of at most {MAX_DIRECTORY_RECORDS} records."
-            )
+        batch = _bounded_batch(
+            records,
+            MAX_DIRECTORY_RECORDS,
+            f"Supply a sequence of at most {MAX_DIRECTORY_RECORDS} records.",
+        )
         classifications: Counter[str] = Counter()
         rejections: Counter[str] = Counter()
         sources: set[str] = set()
         seen: set[DirectoryObservation] = set()
         duplicates = 0
-        with self._observation_import(assessment_id, dry_run) as (connection, revision, now):
+        with (
+            self._observation_import(assessment_id, dry_run) as (connection, revision, now),
+            ordered_evidence_map(
+                parse_directory_observation, batch, workers=workers, queue_size=queue_size
+            ) as results,
+        ):
             policy = ScopePolicy(revision.rules)
             restriction = directory_target(target, policy) if target is not None else None
-            if records and not dry_run:
-                self._create_assessment_binding_index(connection)
-                create_directory_table(connection)
             has_table = self._has_table(connection, "directory_observations")
 
-            for raw in records:
-                item, reason = parse_directory_observation(raw)
+            for index, (item, reason) in enumerate(results):
+                if index == 0 and not dry_run:
+                    self._create_assessment_binding_index(connection)
+                    create_directory_table(connection)
+                    has_table = True
                 location = None
                 if item is not None:
                     if item.assessment_id != assessment_id:
@@ -640,9 +698,10 @@ class ScopeReview:
                         reason = "duplicate_directory_observation"
                         duplicates += 1
                     else:
-                        seen.add(item)
                         classifications[item.reported_classification] += 1
-                        if not dry_run:
+                        if dry_run:
+                            seen.add(item)
+                        else:
                             save_directory_observation(connection, item, location, _timestamp(now))
                 if not dry_run:
                     self._event(
@@ -658,7 +717,7 @@ class ScopeReview:
         return DirectoryImportSummary(
             assessment_id=assessment_id,
             scope_revision=revision.revision,
-            received=len(records),
+            received=classifications.total() + duplicates + rejections.total(),
             accepted=classifications.total(),
             rejected=rejections.total(),
             duplicates=duplicates,
@@ -691,6 +750,12 @@ class ScopeReview:
             ).fetchone()
             is not None
         )
+
+    def _initialize_import_schema(self, connection: sqlite3.Connection) -> None:
+        if not self._schema_initialized:
+            # executescript would commit the active import transaction.
+            for statement in _SCHEMA.strip().removesuffix(";").split(";"):
+                connection.execute(statement)
 
     @staticmethod
     def _validate_port_record(

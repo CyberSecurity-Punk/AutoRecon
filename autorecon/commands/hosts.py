@@ -9,10 +9,14 @@ from rich.console import Console
 from rich.table import Table
 
 from autorecon.commands import preflight
-from autorecon.commands._common import command_errors, command_settings, prepare_evidence_import
+from autorecon.commands._common import (
+    command_errors,
+    command_settings,
+    open_import_records,
+    prepare_evidence_import,
+)
 from autorecon.models.http_observations import MAX_HTTP_RECORDS
 from autorecon.storage.scope_review import ScopeReview
-from autorecon.utils.evidence_file import read_evidence_lines
 
 
 def hosts(
@@ -45,7 +49,7 @@ def hosts(
         preflight.hosts(ctx, target)
         return
     with command_errors(ctx):
-        command_settings(ctx)
+        settings = command_settings(ctx)
         database, assessment_id = prepare_evidence_import(
             target.strip(),
             scope_db,
@@ -61,13 +65,15 @@ def hosts(
             )
             return
         assert input_file is not None
-        records = read_evidence_lines(input_file, max_records=MAX_HTTP_RECORDS)
-        summary = ScopeReview(database).import_http_observations(
-            assessment_id,
-            target.strip(),
-            records,
-            source=source,
-        )
+        with open_import_records(input_file, settings, MAX_HTTP_RECORDS) as records:
+            summary = ScopeReview(database, initialize=False).import_http_observations(
+                assessment_id,
+                target.strip(),
+                records,
+                source=source,
+                workers=settings.evidence_workers,
+                queue_size=settings.evidence_queue_size,
+            )
         table = Table(
             "Received",
             "Reachable",

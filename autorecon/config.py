@@ -19,6 +19,13 @@ from pydantic import (
 from autorecon import __version__
 from autorecon.core.exceptions import ConfigurationError, StorageError
 from autorecon.models.hostnames import DEFAULT_MAX_ACCEPTED, MAX_HOSTNAME_ROWS
+from autorecon.utils.evidence_concurrency import (
+    DEFAULT_EVIDENCE_QUEUE,
+    DEFAULT_EVIDENCE_WORKERS,
+    MAX_EVIDENCE_QUEUE,
+    MAX_EVIDENCE_WORKERS,
+)
+from autorecon.utils.evidence_file import DEFAULT_EVIDENCE_RECORD_BYTES, MAX_INPUT_BYTES
 from autorecon.utils.file_manager import resolve_local_path
 
 DEFAULT_CONFIG = Path("config/default.yaml")
@@ -39,6 +46,12 @@ class Settings(BaseModel):
     per_host_concurrency: int = Field(default=1, gt=0)
     requests_per_second: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     hostname_max_accepted: int = Field(default=DEFAULT_MAX_ACCEPTED, ge=1, le=MAX_HOSTNAME_ROWS)
+    evidence_workers: int = Field(default=DEFAULT_EVIDENCE_WORKERS, ge=1, le=MAX_EVIDENCE_WORKERS)
+    evidence_queue_size: int = Field(default=DEFAULT_EVIDENCE_QUEUE, ge=1, le=MAX_EVIDENCE_QUEUE)
+    evidence_record_bytes: int = Field(
+        default=DEFAULT_EVIDENCE_RECORD_BYTES, ge=1, le=MAX_INPUT_BYTES
+    )
+    evidence_batch_records: int = Field(default=MAX_HOSTNAME_ROWS, ge=1, le=MAX_HOSTNAME_ROWS)
     results_dir: Path = Path("results")
     logs_dir: Path = Path("logs")
     wordlist_path: Path = Path("wordlists/directories.txt")
@@ -49,6 +62,10 @@ class Settings(BaseModel):
         "per_host_concurrency",
         "requests_per_second",
         "hostname_max_accepted",
+        "evidence_workers",
+        "evidence_queue_size",
+        "evidence_record_bytes",
+        "evidence_batch_records",
         mode="before",
     )
     @classmethod
