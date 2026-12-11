@@ -35,6 +35,12 @@ Reimporting a record appends a historical observation. Existing records are pres
 
 The observation identity includes the assessment and revision, canonical target, port, protocol, state, observation time, source, and evidence reference. Repeated evidence leaves the previous row and its import timestamp intact. Distinct observations append to the history. Accepted rows and redacted audit decisions commit or roll back together. Dry runs use rollback-journal databases and create neither the table nor any records. See the [Phase 6B format](PHASE_6B_AUDIT.md).
 
+## Imported directory evidence
+
+`directory_observations` stores the assessment UUID, pinned scope revision, canonical hostname or IP address, original and normalized URL and path, optional reported status code, optional reported content length, optional media type, reported classification, UTC observation and import times, source label, and optional evidence reference. A foreign key ties the row to the selected assessment and its pinned revision.
+
+The first nonempty real import adds the table to an existing scope database inside the import transaction. An exact repeat for the same assessment and revision, with the same observation time in UTC, leaves the existing row and import timestamp intact. Distinct evidence appends to the history. Evidence rows and redacted audit decisions commit or roll back together. Dry runs create neither the table nor any records. See the [Phase 7 format](PHASE_7_AUDIT.md).
+
 ## Proposed general assessment tables and relationships
 
 | Table | Primary key and relationships | Important fields and indexes |

@@ -132,6 +132,12 @@ def _origin(value: str) -> _Origin:
     return _Origin(parts.scheme, host, port or (443 if parts.scheme == "https" else 80))
 
 
+def canonical_web_origin(value: str) -> tuple[str, str]:
+    """Return the canonical HTTP(S) origin and its host for offline evidence."""
+    origin = _origin(value)
+    return str(origin), origin.host
+
+
 class DomainRule(BaseModel):
     """An exact DNS name, optionally including its descendants."""
 

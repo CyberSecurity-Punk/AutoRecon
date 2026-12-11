@@ -55,6 +55,14 @@ See the [offline port evidence audit](docs/PHASE_6B_AUDIT.md) for the import for
 - [x] Preview validation outcomes without writing evidence or audit events.
 - [x] Persist unique reported observations and redacted audit decisions in one transaction.
 
+## Phase 7
+
+See the [offline directory evidence audit](docs/PHASE_7_AUDIT.md) for the import format, path validation, and limitations.
+
+- [x] Import externally reported web-path evidence under an active assessment and its pinned scope.
+- [x] Preview validation and duplicate decisions without writing evidence or audit events.
+- [x] Persist unique observations with provenance and redacted audit decisions in one transaction.
+
 ## Pending
 
 - [ ] Reconcile the scaffold against the Phase 0 specifications when those files are available.

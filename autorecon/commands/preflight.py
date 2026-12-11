@@ -107,8 +107,18 @@ def ports(
         )
 
 
-def directories(ctx: typer.Context, target: Target) -> None:
+def directories(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option(help="URL to validate locally.")] = None,
+) -> None:
     """Validate an absolute HTTP or HTTPS URL for path discovery."""
+    with command_errors(ctx):
+        if ctx.invoked_subcommand is not None:
+            if target is not None:
+                raise ConfigurationError("Place import options after 'directories import'.")
+            return
+        if target is None:
+            raise ConfigurationError("--target is required.")
     _preview(ctx, target, "web URL", "Directory discovery")
 
 

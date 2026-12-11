@@ -20,6 +20,8 @@ After adding HTTP evidence import, 137 offline tests passed. The HTTP import fix
 
 The Phase 6B tests in `tests/test_port_observation_import.py` cover local JSON Lines parsing and limits, explicit acknowledgement, assessment and revision binding, target scope and exclusions, timestamps, duplicate evidence, redacted audit decisions, transaction rollback, dry-run database hashes, and isolation from network and subprocess calls.
 
+The Phase 7 tests in `tests/test_directory_observation_import.py` cover scoped directory imports, strict JSON Lines validation, URL and path ambiguity, missing and reported statuses, provenance, duplicates, dry-run database hashes, audit redaction, rollback, assessment isolation, and guards against DNS, HTTP, socket, and subprocess calls.
+
 Run these checks with the project virtual environment active.
 
 ```shell

@@ -20,6 +20,8 @@ flowchart TD
     HTTPImport --> ScopeReview
     Commands --> PortImport["Local port evidence import"]
     PortImport --> ScopeReview
+    Commands --> DirectoryImport["Local directory evidence import"]
+    DirectoryImport --> ScopeReview
     Commands --> Tools["Local executable version checks"]
     Commands --> Errors["Exit code and diagnostic presentation"]
 ```
@@ -57,3 +59,9 @@ The `ports --target` command uses the shared CLI preflight to validate hostname,
 `ports import` uses the shared CLI settings, error handling, and bounded local file reader. The port observation model validates each versioned record. `ScopeReview` checks the active approval, assessment binding, pinned revision, target, and exclusions before the observation can be accepted. An optional command target narrows the import to one in-scope hostname or IP address.
 
 The CLI reports new valid records, duplicates, rejections by reason, and counts by reported port state. The dry run opens SQLite read-only and previews the decisions. A real import stores unique observations and redacted audit decisions in one transaction. See the [Phase 6B format and usage](PHASE_6B_AUDIT.md) and [SQLite model](DATABASE.md#imported-port-evidence).
+
+## Offline directory evidence import
+
+`directories import` uses the existing CLI settings and bounded local file reader. The model validates versioned records and their supplied web paths. `ScopeReview` checks the active approval, assessment binding, pinned revision, and exact web origin with the existing scope policy. The import stores the original URL and path alongside their validated representations, and computes a classification from the supplied HTTP status.
+
+Dry runs open SQLite read-only. A real import writes new observations and redacted audit decisions in one transaction. The CLI summarizes new observations by reported classification, source labels, duplicates, and rejection reasons. The existing `directories --target URL` syntax check and the read-only dashboard retain their interfaces. See the [Phase 7 format and usage](PHASE_7_AUDIT.md) and [SQLite model](DATABASE.md#imported-directory-evidence).
