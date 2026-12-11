@@ -11,13 +11,13 @@ from rich.table import Table
 from autorecon.commands._common import (
     command_errors,
     command_settings,
+    open_import_records,
     prepare_evidence_import,
     unavailable,
 )
 from autorecon.core.exceptions import TargetValidationError
 from autorecon.core.scope import canonical_domain
 from autorecon.models.hostnames import MAX_HOSTNAME_ROWS
-from autorecon.modules.subdomains.service import read_hostname_file
 from autorecon.storage.scope_review import ScopeReview
 
 
@@ -86,14 +86,16 @@ def subdomains(
             return
 
         assert input_file is not None
-        records = read_hostname_file(input_file)
-        summary = ScopeReview(database).import_hostnames(
-            assessment_id,
-            parent,
-            records,
-            source=source,
-            max_accepted=settings.hostname_max_accepted,
-        )
+        with open_import_records(input_file, settings, MAX_HOSTNAME_ROWS) as records:
+            summary = ScopeReview(database, initialize=False).import_hostnames(
+                assessment_id,
+                parent,
+                records,
+                source=source,
+                max_accepted=settings.hostname_max_accepted,
+                workers=settings.evidence_workers,
+                queue_size=settings.evidence_queue_size,
+            )
         table = Table(
             "Discovered", "Accepted", "Rejected", "Duplicates", title="Local hostname import"
         )

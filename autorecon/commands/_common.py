@@ -1,7 +1,7 @@
 """Shared CLI options, settings, and error presentation."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from traceback import walk_tb
@@ -24,7 +24,7 @@ from autorecon.core.exceptions import (
 )
 from autorecon.models.hostnames import validate_source_label
 from autorecon.storage.scope_review import ScopeReview
-from autorecon.utils.evidence_file import require_local_file
+from autorecon.utils.evidence_file import open_evidence_lines, require_local_file
 from autorecon.utils.file_manager import validate_directory
 
 ConfigOption = Annotated[str | None, typer.Option("--config", help="Use a local YAML file.")]
@@ -74,6 +74,17 @@ def command_settings(
     return load_settings(
         Path(selected_config) if selected_config is not None else None,
         overrides={key: value for key, value in candidates.items() if value is not None},
+    )
+
+
+def open_import_records(
+    path: Path, settings: Settings, max_records: int
+) -> AbstractContextManager[Iterator[str]]:
+    """Open a local evidence stream under both configured and workflow limits."""
+    return open_evidence_lines(
+        path,
+        max_records=min(settings.evidence_batch_records, max_records),
+        max_record_bytes=settings.evidence_record_bytes,
     )
 
 

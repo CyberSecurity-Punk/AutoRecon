@@ -9,11 +9,11 @@ from rich.console import Console
 from rich.table import Table
 
 from autorecon.commands import preflight
-from autorecon.commands._common import command_errors, command_settings
+from autorecon.commands._common import command_errors, command_settings, open_import_records
 from autorecon.core.exceptions import ConfigurationError
 from autorecon.models.port_observations import MAX_PORT_RECORDS, PORT_STATES, PortImportSummary
 from autorecon.storage.scope_review import ScopeReview
-from autorecon.utils.evidence_file import read_evidence_lines, require_local_file
+from autorecon.utils.evidence_file import require_local_file
 
 app = typer.Typer(
     help="Validate port assessment scope or import supplied port evidence offline.",
@@ -42,13 +42,18 @@ def import_observations(
     with command_errors(ctx):
         if not authorized:
             raise ConfigurationError("Port evidence import requires --authorized.")
-        command_settings(ctx)
+        settings = command_settings(ctx)
         database = require_local_file(scope_db)
-        records = read_evidence_lines(input_file, max_records=MAX_PORT_RECORDS)
-        review = ScopeReview(database, read_only=dry_run, initialize=False)
-        summary = review.import_port_observations(
-            assessment_id, records, target=target, dry_run=dry_run
-        )
+        with open_import_records(input_file, settings, MAX_PORT_RECORDS) as records:
+            review = ScopeReview(database, read_only=dry_run, initialize=False)
+            summary = review.import_port_observations(
+                assessment_id,
+                records,
+                target=target,
+                dry_run=dry_run,
+                workers=settings.evidence_workers,
+                queue_size=settings.evidence_queue_size,
+            )
         _display_summary(summary, dry_run=dry_run)
         if summary.rejected:
             raise typer.Exit(2)

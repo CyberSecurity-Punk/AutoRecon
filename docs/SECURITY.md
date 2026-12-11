@@ -51,4 +51,6 @@ The `directories import` command requires explicit acknowledgment and an active 
 
 Accepted directory evidence retains the original URL and path, so treat the scope database as sensitive. The CLI summarizes decisions without showing record bodies. Audit events store the decision and assessment binding without URL, path, provenance, or response metadata. Evidence references are opaque labels. The importer opens no referenced artifacts and makes no DNS, HTTP, socket, or subprocess calls. See the [Phase 7 format and limitations](PHASE_7_AUDIT.md).
 
+The bounded import pipeline limits input bytes, records, workers, and outstanding work before processing additional records. Workers perform offline record validation and receive no SQLite connection. The caller retains the pinned approval, ordered duplicate decisions, writes, and redacted audit. Input limits and unexpected worker failures abort the batch without exposing the evidence text. See the [Phase 8 resource and failure behavior](PHASE_8_AUDIT.md).
+
 See [testing](TESTING.md) for offline policy acceptance fixtures and the [database design](DATABASE.md) for stored fields.

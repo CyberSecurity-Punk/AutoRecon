@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from autorecon.commands import preflight
-from autorecon.commands._common import command_errors, command_settings
+from autorecon.commands._common import command_errors, command_settings, open_import_records
 from autorecon.core.exceptions import ConfigurationError
 from autorecon.models.directory_observations import (
     DIRECTORY_CLASSIFICATIONS,
@@ -17,7 +17,7 @@ from autorecon.models.directory_observations import (
     DirectoryImportSummary,
 )
 from autorecon.storage.scope_review import ScopeReview
-from autorecon.utils.evidence_file import read_evidence_lines, require_local_file
+from autorecon.utils.evidence_file import require_local_file
 
 app = typer.Typer(
     help="Validate a URL or import supplied directory evidence offline.",
@@ -46,13 +46,18 @@ def import_observations(
     with command_errors(ctx):
         if not authorized:
             raise ConfigurationError("Directory evidence import requires --authorized.")
-        command_settings(ctx)
+        settings = command_settings(ctx)
         database = require_local_file(scope_db)
-        records = read_evidence_lines(input_file, max_records=MAX_DIRECTORY_RECORDS)
-        review = ScopeReview(database, read_only=dry_run, initialize=False)
-        summary = review.import_directory_observations(
-            assessment_id, records, target=target, dry_run=dry_run
-        )
+        with open_import_records(input_file, settings, MAX_DIRECTORY_RECORDS) as records:
+            review = ScopeReview(database, read_only=dry_run, initialize=False)
+            summary = review.import_directory_observations(
+                assessment_id,
+                records,
+                target=target,
+                dry_run=dry_run,
+                workers=settings.evidence_workers,
+                queue_size=settings.evidence_queue_size,
+            )
         _display_summary(summary, dry_run=dry_run)
         if summary.rejected:
             raise typer.Exit(2)

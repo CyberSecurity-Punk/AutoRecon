@@ -63,6 +63,14 @@ See the [offline directory evidence audit](docs/PHASE_7_AUDIT.md) for the import
 - [x] Preview validation and duplicate decisions without writing evidence or audit events.
 - [x] Persist unique observations with provenance and redacted audit decisions in one transaction.
 
+## Phase 8
+
+See the [bounded offline evidence audit](docs/PHASE_8_AUDIT.md) for limits, transaction guarantees, and benchmark methodology.
+
+- [x] Stream bounded local input and keep worker results in input order.
+- [x] Integrate the shared pipeline with hostname, HTTP, port, and directory evidence imports.
+- [x] Keep database persistence and audit decisions on the caller thread in one transaction.
+
 ## Pending
 
 - [ ] Reconcile the scaffold against the Phase 0 specifications when those files are available.

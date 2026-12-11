@@ -12,7 +12,7 @@ The original roadmap consists of 12 phases numbered 0 through 11. Phase names pr
 | 5 | Live host detection | Partial. Scope-checked import of supplied HTTP observations is implemented. Live probing is unavailable. |
 | 6 | Port scanning | Planned. A command placeholder and local tool version check exist. |
 | 7 | Directory discovery | Planned. A command placeholder validates an HTTP or HTTPS URL locally. |
-| 8 | Multithreaded execution | Planned. Worker and rate settings are validated configuration. |
+| 8 | Multithreaded execution | Bounded, ordered processing for local evidence imports is implemented. See the [Phase 8 audit](PHASE_8_AUDIT.md). |
 | 9 | Database and scan history | Planned. SQLite, durable history, and resume behavior remain pending. |
 | 10 | Reporting system | Planned. CLI report arguments are validated. HTML, Markdown, and JSON export remain pending. |
 | 11 | Testing and GitHub release | Planned. Offline tests already accompany implemented phases. |

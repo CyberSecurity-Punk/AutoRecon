@@ -22,6 +22,8 @@ The Phase 6B tests in `tests/test_port_observation_import.py` cover local JSON L
 
 The Phase 7 tests in `tests/test_directory_observation_import.py` cover scoped directory imports, strict JSON Lines validation, URL and path ambiguity, missing and reported statuses, provenance, duplicates, dry-run database hashes, audit redaction, rollback, assessment isolation, and guards against DNS, HTTP, socket, and subprocess calls.
 
+The Phase 8 checks in `tests/test_evidence_concurrency.py` and `tests/test_evidence_file.py` exercise bounded submission, input ordering, cancellation of queued work, streamed file limits, and sanitized failures. The existing evidence suites continue to cover authorization, the pinned scope, redacted audit, and atomic rollback. The [Phase 8 audit](PHASE_8_AUDIT.md) records the repeatable synthetic import benchmark.
+
 Run these checks with the project virtual environment active.
 
 ```shell

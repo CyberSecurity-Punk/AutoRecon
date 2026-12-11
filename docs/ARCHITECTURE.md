@@ -65,3 +65,9 @@ The CLI reports new valid records, duplicates, rejections by reason, and counts 
 `directories import` uses the existing CLI settings and bounded local file reader. The model validates versioned records and their supplied web paths. `ScopeReview` checks the active approval, assessment binding, pinned revision, and exact web origin with the existing scope policy. The import stores the original URL and path alongside their validated representations, and computes a classification from the supplied HTTP status.
 
 Dry runs open SQLite read-only. A real import writes new observations and redacted audit decisions in one transaction. The CLI summarizes new observations by reported classification, source labels, duplicates, and rejection reasons. The existing `directories --target URL` syntax check and the read-only dashboard retain their interfaces. See the [Phase 7 format and usage](PHASE_7_AUDIT.md) and [SQLite model](DATABASE.md#imported-directory-evidence).
+
+## Bounded offline evidence processing
+
+The import commands stream local evidence into a shared ordered processing stage. Hostname validation and JSON record parsing can use a bounded thread pool. One worker runs the same operations directly. The queue counts both running tasks and results still waiting for the caller. The caller consumes results in input order and pulls additional records only as capacity becomes available.
+
+The caller owns scope approval, database-dependent decisions, duplicate handling, observation writes, and redacted audit writes. Each real import still uses one SQLite transaction. Input or worker failures unwind it with any queued work cancelled. Existing dry-run behavior is preserved for each command. See the [Phase 8 audit](PHASE_8_AUDIT.md).

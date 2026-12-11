@@ -29,6 +29,10 @@ _PUBLIC_FIELDS = frozenset(
         "per_host_concurrency",
         "requests_per_second",
         "hostname_max_accepted",
+        "evidence_workers",
+        "evidence_queue_size",
+        "evidence_record_bytes",
+        "evidence_batch_records",
     }
 )
 
